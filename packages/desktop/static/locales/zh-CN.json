@@ -23,6 +23,7 @@
       "export": "导出",
       "exportHtml": "导出为 HTML",
       "exportPdf": "导出为 PDF",
+      "exportImage": "导出为图片",
       "convertWithPandoc": "使用 Pandoc 转换",
       "import": "导入",
       "print": "打印",
@@ -370,6 +371,14 @@
     "autoNumberingHeadings": "自动编号标题",
     "showFrontMatter": "显示前置元数据",
     "export": "导出",
+    "image": {
+      "format": "图片格式：",
+      "png": "PNG（无损）",
+      "jpeg": "JPEG（体积更小）",
+      "width": "图片宽度：",
+      "scale": "清晰度：",
+      "padding": "内边距"
+    },
     "options": {
       "pageSizes": {
         "a3": "A3 (297mm x 420mm)",

@@ -78,6 +78,7 @@ test.describe('04 — HTML export, native WebView2 PDF export, Pandoc import & p
     const docPath = path.join(tempDir, 'exported.md')
     const htmlOutPath = path.join(tempDir, 'exported.html')
     const pdfOutPath = path.join(tempDir, 'exported.pdf')
+    const pngOutPath = path.join(tempDir, 'exported.png')
 
     app = await launchTauriApp({ args: [docPath] })
     const { page } = app
@@ -129,6 +130,24 @@ test.describe('04 — HTML export, native WebView2 PDF export, Pandoc import & p
     expect(pdfBytes.length).toBeGreaterThan(1024)
     expect(pdfBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-')
     await expect(page.locator('article.print-container')).toHaveCount(0)
+
+    // 2b. PNG Image Export via WebView2 CDP Page.captureScreenshot (default 1000px * 2x).
+    await mtExecuteCommand(page, 'file.export-image')
+    await expect(exportConfirmBtn).toBeVisible()
+    await expect(page.locator('.print-settings-dialog .image-format-select')).toBeVisible()
+
+    const pngDialogConfirm = confirmWindowsSaveDialog(app.pid, 20_000)
+    await exportConfirmBtn.click()
+    await pngDialogConfirm
+
+    const pngBytes = await pollFileBytes(pngOutPath, 2048, 25_000)
+    expect(pngBytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(true)
+    const pngWidth = pngBytes.readUInt32BE(16)
+    const pngHeight = pngBytes.readUInt32BE(20)
+    expect(pngWidth).toBe(2000)
+    expect(pngHeight).toBeGreaterThan(200)
+    await expect(page.locator('article.print-container')).toHaveCount(0)
+    await expect(page.locator('body.image-export-active')).toHaveCount(0)
 
     // 3. Pandoc Import (when pandoc is installed on the host).
     const cmdExists = await mtInvoke<boolean>(page, 'mt::cmd::exists', ['pandoc'])

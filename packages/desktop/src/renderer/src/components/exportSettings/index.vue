@@ -13,12 +13,45 @@
           :label="t('exportSettings.page.label')"
           name="page"
         >
-          <div v-if="!isPrintable">
+          <div v-if="!isPrintable && !isImage">
             <text-box
               :description="t('exportSettings.page.pageTitle')"
               :input="htmlTitle"
               :emit-time="0"
               :on-change="(value: unknown) => onSelectChange('htmlTitle', value)"
+            />
+          </div>
+
+          <div v-if="isImage">
+            <cur-select
+              class="image-format-select"
+              :description="t('exportSettings.image.format')"
+              :value="imageFormat"
+              :options="imageFormatList"
+              :on-change="(value: unknown) => onSelectChange('imageFormat', value)"
+            />
+            <cur-select
+              class="image-width-select"
+              :description="t('exportSettings.image.width')"
+              :value="imageWidth"
+              :options="imageWidthList"
+              :on-change="(value: unknown) => onSelectChange('imageWidth', value)"
+            />
+            <cur-select
+              class="image-scale-select"
+              :description="t('exportSettings.image.scale')"
+              :value="imageScale"
+              :options="imageScaleList"
+              :on-change="(value: unknown) => onSelectChange('imageScale', value)"
+            />
+            <range
+              :description="t('exportSettings.image.padding')"
+              :value="imagePadding"
+              :min="0"
+              :max="120"
+              unit="px"
+              :step="4"
+              :on-change="(value: unknown) => onSelectChange('imagePadding', value)"
             />
           </div>
 
@@ -282,7 +315,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, watch, type Ref } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, type Ref } from 'vue'
 import bus from '../../bus'
 import { loadExportSettings, saveExportSettings } from './persistence'
 import Bool from '@/prefComponents/common/bool/index.vue'
@@ -297,11 +330,31 @@ import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 
 const exportType = ref('')
+const isImage = computed(() => exportType.value === 'png' || exportType.value === 'jpeg')
 const themesLoaded = ref(false)
 const isPrintable = ref(true)
 const showExportSettingsDialog = ref(false)
 const activeName = ref('page')
 const htmlTitle = ref('')
+const imageFormat = ref<'png' | 'jpeg'>('png')
+const imageWidth = ref(1000)
+const imageScale = ref(2)
+const imagePadding = ref(40)
+const imageFormatList = ref([
+  { label: t('exportSettings.image.png'), value: 'png' },
+  { label: t('exportSettings.image.jpeg'), value: 'jpeg' }
+])
+const imageWidthList = [
+  { label: '800 px', value: 800 },
+  { label: '1000 px', value: 1000 },
+  { label: '1200 px', value: 1200 },
+  { label: '1440 px', value: 1440 }
+]
+const imageScaleList = [
+  { label: '1x', value: 1 },
+  { label: '2x', value: 2 },
+  { label: '3x', value: 3 }
+]
 const pageSize = ref('A4')
 const pageSizeWidth = ref(210)
 const pageSizeHeight = ref(297)
@@ -338,6 +391,10 @@ const tocIncludeTopHeading = ref(true)
 // is registered here; changes are saved to localStorage and restored on mount.
 const persistableSettings: Record<string, Ref<unknown>> = {
   htmlTitle,
+  imageFormat,
+  imageWidth,
+  imageScale,
+  imagePadding,
   pageSize,
   pageSizeWidth,
   pageSizeHeight,
@@ -398,12 +455,19 @@ const updateTranslations = () => {
   themeList.value = getExportThemeList()
   pageSizeList.value = getPageSizeList()
   headerFooterTypes.value = getHeaderFooterTypes()
+  imageFormatList.value = [
+    { label: t('exportSettings.image.png'), value: 'png' },
+    { label: t('exportSettings.image.jpeg'), value: 'jpeg' }
+  ]
 }
 
 const showDialog = (type: unknown) => {
   const exportTypeValue = String(type ?? '')
   exportType.value = exportTypeValue
-  isPrintable.value = exportTypeValue !== 'styledHtml'
+  isPrintable.value = exportTypeValue === 'pdf' || exportTypeValue === 'print'
+  if (exportTypeValue === 'png' || exportTypeValue === 'jpeg') {
+    imageFormat.value = exportTypeValue
+  }
   if (!isPrintable.value && activeName.value === 'header') {
     activeName.value = 'page'
   }
@@ -419,7 +483,7 @@ const showDialog = (type: unknown) => {
 
 const handleClicked = () => {
   const options: Record<string, unknown> = {
-    type: exportType.value,
+    type: isImage.value ? imageFormat.value : exportType.value,
     pageSize: pageSize.value,
     pageSizeWidth: pageSizeWidth.value,
     pageSizeHeight: pageSizeHeight.value,
@@ -435,7 +499,14 @@ const handleClicked = () => {
     tocIncludeTopHeading: tocIncludeTopHeading.value
   }
 
-  if (!isPrintable.value) {
+  if (isImage.value) {
+    Object.assign(options, {
+      imageWidth: imageWidth.value,
+      imageScale: imageScale.value,
+      imagePadding: imagePadding.value,
+      imageQuality: 92
+    })
+  } else if (!isPrintable.value) {
     options.htmlTitle = htmlTitle.value
   }
 
@@ -483,6 +554,10 @@ const handleClicked = () => {
 const onSelectChange = (key: string, value: unknown) => {
   const state: Record<string, Ref<unknown>> = {
     htmlTitle,
+    imageFormat,
+    imageWidth,
+    imageScale,
+    imagePadding,
     pageSize,
     isLandscape,
     fontSettingsOverwrite,
@@ -592,7 +667,8 @@ defineExpose({ showDialog })
   padding: 0 20px 20px 20px;
 }
 .print-settings-dialog .pref-select-item .el-select {
-  width: 240px;
+  width: 100%;
+  max-width: 240px;
 }
 .print-settings-dialog .el-tabs__content {
   max-height: 350px;

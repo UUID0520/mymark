@@ -610,6 +610,20 @@ foreach ($win in $topWindows) {
   }
 }
 if (-not $closedAny) {
+  # Windows 11 hosts WebView2's system print dialog in ApplicationFrameWindow.
+  $frameCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'ApplicationFrameWindow')
+  $frames = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $frameCond)
+  foreach ($frame in $frames) {
+    if ($frame.Current.Name -like '*WebView2*') {
+      $hwnd = [System.IntPtr]$frame.Current.NativeWindowHandle
+      if ($hwnd -ne [System.IntPtr]::Zero) {
+        [void][MtWin32.DismissDialog]::PostMessage($hwnd, $WM_CLOSE, [System.IntPtr]::Zero, [System.IntPtr]::Zero)
+        $closedAny = $true
+      }
+    }
+  }
+}
+if (-not $closedAny) {
   # WebView2's Chromium print preview runs inside msedgewebview2.exe; send Escape to close it cleanly.
   [MtWin32.DismissDialog]::keybd_event($VK_ESCAPE, 0, 0, [System.UIntPtr]::Zero)
   Start-Sleep -Milliseconds 50

@@ -87,3 +87,73 @@ body article.print-container {
     max-width: 100%;
   }
 }
+
+html.image-export-active,
+body.image-export-active {
+  position: relative !important;
+  display: block !important;
+  width: var(--image-export-width, 1000px) !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  background: #ffffff !important;
+  color: #24292f !important;
+}
+
+body.image-export-active .editor-container,
+body.image-export-active > div,
+body.image-export-active > svg {
+  display: none !important;
+}
+
+body.image-export-active article.print-container {
+  display: block !important;
+  box-sizing: border-box !important;
+  width: var(--image-export-width, 1000px) !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: var(--image-export-padding, 40px) !important;
+  background: #ffffff !important;
+}
+
+body.image-export-active article.print-container article.markdown-body {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 200px;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+body.image-export-active article.markdown-body table {
+  display: table;
+}
+
+body.image-export-active article.markdown-body input[type='checkbox'] ~ p {
+  margin-top: 0;
+  display: inline-block;
+}
+
+body.image-export-active article.markdown-body pre code {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+body.image-export-active article.markdown-body .flowchart,
+body.image-export-active article.markdown-body .sequence,
+body.image-export-active article.markdown-body .plantuml,
+body.image-export-active article.markdown-body .mermaid,
+body.image-export-active article.markdown-body .vega-embed {
+  text-align: center;
+}
+
+body.image-export-active article.markdown-body .flowchart > svg,
+body.image-export-active article.markdown-body .sequence > svg,
+body.image-export-active article.markdown-body .plantuml > svg,
+body.image-export-active article.markdown-body .plantuml > img,
+body.image-export-active article.markdown-body .mermaid > svg,
+body.image-export-active article.markdown-body .vega-embed > svg {
+  max-width: 100%;
+}

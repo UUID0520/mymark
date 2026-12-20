@@ -57,7 +57,10 @@ use crate::pandoc::{
     PANDOC_EXPORT_FORMATS,
 };
 use crate::paths::{build_boot_info, AppEnvironment};
-use crate::pdf_export::{export_window_to_pdf, show_print_ui, PdfExportOptions};
+use crate::pdf_export::{
+    export_window_to_image, export_window_to_pdf, show_print_ui, ImageExportOptions,
+    PdfExportOptions,
+};
 use crate::preferences::{should_use_dark_colors, PreferenceUpdateResult, PreferencesStore};
 use crate::project_roots::{file_location_key, resolve_existing_path, ProjectRoots};
 use crate::recent_documents::{RecentDocument, RecentDocumentsStore};
@@ -5405,6 +5408,9 @@ impl SessionHost {
             "file.export-file.pdf" => {
                 emit_to_window(win, "mt::show-export-dialog", "pdf");
             }
+            "file.export-image" => {
+                emit_to_window(win, "mt::show-export-dialog", "png");
+            }
             "file.import" => {
                 let h = self.clone();
                 let a = app.clone();
@@ -5963,21 +5969,29 @@ impl SessionHost {
         let stem = config::sanitize_filename(stem_raw);
         let default_path = dirname.join(format!("{}{}", stem, ext));
 
-        let filters = if payload.kind == "pdf" {
-            vec![DialogFilterInput {
+        let filters = match payload.kind.as_str() {
+            "pdf" => vec![DialogFilterInput {
                 name: "Portable Document Format".into(),
                 extensions: vec!["pdf".into()],
-            }]
-        } else {
-            vec![DialogFilterInput {
+            }],
+            "png" => vec![DialogFilterInput {
+                name: "PNG Image".into(),
+                extensions: vec!["png".into()],
+            }],
+            "jpeg" => vec![DialogFilterInput {
+                name: "JPEG Image".into(),
+                extensions: vec!["jpg".into(), "jpeg".into()],
+            }],
+            _ => vec![DialogFilterInput {
                 name: "Hypertext Markup Language".into(),
                 extensions: vec!["html".into()],
-            }]
+            }],
         };
 
         let chosen = show_save_dialog_async(app, Some(win), None, Some(&default_path), &filters).await;
+        let is_capture_export = matches!(payload.kind.as_str(), "pdf" | "png" | "jpeg");
         let Some(file_path) = chosen else {
-            if payload.kind == "pdf" {
+            if is_capture_export {
                 emit_to_window(win, "mt::print-service-clearup", ());
             }
             return;
@@ -5992,6 +6006,16 @@ impl SessionHost {
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or_default();
                 let export_res = export_window_to_pdf(win, &file_path, opts).await;
+                emit_to_window(win, "mt::print-service-clearup", ());
+                export_res?;
+            } else if payload.kind == "png" || payload.kind == "jpeg" {
+                let opts: ImageExportOptions = payload
+                    .page_options
+                    .as_ref()
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                let export_res =
+                    export_window_to_image(win, &file_path, &payload.kind, opts).await;
                 emit_to_window(win, "mt::print-service-clearup", ());
                 export_res?;
             } else {

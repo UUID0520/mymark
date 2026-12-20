@@ -1338,6 +1338,10 @@ interface ExportOptions {
   pageMarginBottom?: number
   pageMarginLeft?: number
   pageMarginRight?: number
+  imageWidth?: number
+  imageScale?: number
+  imagePadding?: number
+  imageQuality?: number
   [key: string]: unknown
 }
 
@@ -1345,7 +1349,7 @@ const handleExport = async (options: unknown) => {
   const opts = options as ExportOptions
   const { type, headerFooterStyled, htmlTitle } = opts
 
-  if (!/^pdf|print|styledHtml$/.test(type)) {
+  if (!/^(?:pdf|print|styledHtml|png|jpeg)$/.test(type)) {
     throw new Error(`Invalid type to export: "${type}".`)
   }
 
@@ -1439,6 +1443,37 @@ const handleExport = async (options: unknown) => {
       }
       break
     }
+    case 'png':
+    case 'jpeg': {
+      try {
+        const html = await exportStyledHTML(muya, markdown, {
+          title: '',
+          printOptimization: false,
+          extraCss,
+          tocOptions,
+          dir: props.textDirection
+        })
+        await printer!.renderMarkdown(html, props.textDirection)
+        editorStore.EXPORT({
+          type,
+          pageOptions: {
+            imageWidth: opts.imageWidth,
+            imageScale: opts.imageScale,
+            imagePadding: opts.imagePadding,
+            imageQuality: opts.imageQuality
+          }
+        })
+      } catch (err) {
+        log.error('Failed to export image:', err)
+        notice.notify({
+          title: t('editor.export.failed', { type: type.toUpperCase() }),
+          type: 'error',
+          message: t('editor.export.errorExporting', { type: type.toUpperCase() })
+        })
+        handlePrintServiceClearup()
+      }
+      break
+    }
     case 'print': {
       // NOTE: Print doesn't support page size or orientation.
       try {
@@ -1469,6 +1504,10 @@ const handleExport = async (options: unknown) => {
 }
 
 const handlePrintServiceClearup = () => {
+  document.documentElement.classList.remove('image-export-active')
+  document.body.classList.remove('image-export-active')
+  document.documentElement.style.removeProperty('--image-export-width')
+  document.documentElement.style.removeProperty('--image-export-padding')
   printer!.clearup()
 }
 

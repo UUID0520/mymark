@@ -1055,10 +1055,12 @@ impl AppMenuManager {
 
         let export_html = new_item(app, "file.export-html", &t("menu.file.exportHtml"), true, None)?;
         let export_pdf = new_item(app, "file.export-file.pdf", &t("menu.file.exportPdf"), true, kb.get_accelerator("file.export-file.pdf"))?;
+        let export_image = new_item(app, "file.export-image", &t("menu.file.exportImage"), true, None)?;
         let show_pandoc_convert = self.preferences.get_bool("showPandocConvert", false);
         let mut export_builder = SubmenuBuilder::new(app, t("menu.file.export"))
             .item(&export_html)
-            .item(&export_pdf);
+            .item(&export_pdf)
+            .item(&export_image);
         if show_pandoc_convert {
             let mut pandoc_sub = SubmenuBuilder::new(app, t("menu.file.convertWithPandoc"));
             for fmt in PANDOC_EXPORT_FORMATS {
@@ -1473,6 +1475,7 @@ impl AppMenuManager {
                 true,
                 kb.get_accelerator("file.export-file.pdf"),
             ),
+            tpl_item("file.export-image", t("menu.file.exportImage"), true, None),
         ];
         if self.preferences.get_bool("showPandocConvert", false) {
             let pandoc_items = PANDOC_EXPORT_FORMATS
