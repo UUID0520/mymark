@@ -8,7 +8,9 @@ import type Parent from './parent';
 import { BLOCK_DOM_PROPERTY, CLASS_NAMES } from '../../config';
 import { ChangeSource } from '../../types';
 import { createDomNode } from '../../utils/dom';
+import { MU_DETAILS_FOLDED_CLASS, refreshDetailsVisibility } from '../detailsFolding';
 import { isHiddenByFold, refreshFoldVisibility } from '../folding';
+import { ALL_HTML_ALIGN_CLASSES, MU_HTML_WRAPPER_MARKER_CLASS, refreshHtmlWrappers } from '../htmlWrapperLayout';
 
 class TreeNode implements ILinkedNode {
     prev: Nullable<TreeNode> = null;
@@ -255,8 +257,15 @@ class TreeNode implements ILinkedNode {
         parent.children.remove(this);
         this.parent = null;
         this.domNode?.remove();
-        this.domNode?.classList.remove(CLASS_NAMES.MU_FOLDED_CONTENT);
+        this.domNode?.classList.remove(
+            CLASS_NAMES.MU_FOLDED_CONTENT,
+            MU_DETAILS_FOLDED_CLASS,
+            MU_HTML_WRAPPER_MARKER_CLASS,
+            ...ALL_HTML_ALIGN_CLASSES,
+        );
         refreshFoldVisibility(parent);
+        refreshDetailsVisibility(parent);
+        refreshHtmlWrappers(parent);
 
         return this;
     }

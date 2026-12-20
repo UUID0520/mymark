@@ -6,6 +6,7 @@ import { getCursorReference } from '../selection';
 import { changeAtxHeadingLevel } from '../state/headings';
 import { isParagraphState } from '../state/types';
 import { deepClone } from '../utils';
+import { diagramMetaLang, diagramTypeOfLang } from '../utils/diagram/fence';
 import { toListDelimiter } from '../utils/listMarker';
 import logger from '../utils/logger';
 import { canConvertGithubAlert, convertGithubAlert } from './githubAlerts';
@@ -137,16 +138,11 @@ function buildListBlock(label: 'bullet-list' | 'task-list', muya: Muya, text: st
 function buildDiagramBlock(label: string, muya: Muya) {
     const diagramState = deepClone(emptyStates.diagram);
 
-    const [name, type] = label.split(' ');
-    if (
-        type === 'mermaid'
-        || type === 'plantuml'
-        || type === 'vega-lite'
-        || type === 'flowchart'
-        || type === 'sequence'
-    ) {
+    const [name, rawType = ''] = label.split(' ');
+    const type = diagramTypeOfLang(rawType);
+    if (type) {
         diagramState.meta.type = type;
-        diagramState.meta.lang = type === 'vega-lite' ? 'json' : 'yaml';
+        diagramState.meta.lang = diagramMetaLang(type);
     }
 
     return ScrollPage.loadBlock(name).create(muya, diagramState);

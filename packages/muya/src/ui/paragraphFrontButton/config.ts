@@ -42,6 +42,13 @@ const DIAGRAM_ICONS = {
     'vega-lite': vegaIcon,
     'flowchart': flowchartIcon,
     'sequence': sequenceIcon,
+    'dot': flowchartIcon,
+    'wavedrom': sequenceIcon,
+    'abc': codeIcon,
+    'dbml': flowchartIcon,
+    'd2': flowchartIcon,
+    'nomnoml': mermaidIcon,
+    'echarts': vegaIcon,
 };
 
 export function getIcon(block: Parent) {

@@ -1,6 +1,21 @@
 import type { IDiagramMeta, IDiagramState } from '../../state/types';
 
-const DIAGRAM_TYPES = ['mermaid', 'plantuml', 'vega-lite', 'flowchart', 'sequence'] as const;
+export const DIAGRAM_TYPES = [
+    'mermaid',
+    'plantuml',
+    'vega-lite',
+    'flowchart',
+    'sequence',
+    'dot',
+    'wavedrom',
+    'abc',
+    'dbml',
+    'd2',
+    'nomnoml',
+    'echarts',
+] as const;
+
+const JSON_DIAGRAM_TYPES = new Set<IDiagramMeta['type']>(['vega-lite', 'wavedrom', 'echarts']);
 
 /**
  * The diagram type a fence language renders as, or null for a code language.
@@ -10,10 +25,14 @@ export function diagramTypeOfLang(lang: string): IDiagramMeta['type'] | null {
     return DIAGRAM_TYPES.find(type => type === lang) ?? null;
 }
 
+export function diagramMetaLang(type: IDiagramMeta['type']): string {
+    return JSON_DIAGRAM_TYPES.has(type) ? 'json' : 'yaml';
+}
+
 export function createDiagramState(type: IDiagramMeta['type'], text = ''): IDiagramState {
     return {
         name: 'diagram',
         text,
-        meta: { type, lang: type === 'vega-lite' ? 'json' : 'yaml' },
+        meta: { type, lang: diagramMetaLang(type) },
     };
 }

@@ -8,7 +8,9 @@ import { ChangeSource } from '../../types';
 import { operateClassName } from '../../utils/dom';
 import logger from '../../utils/logger';
 import { isFoldableHeading } from '../commonMark/atxHeading/foldSection';
+import { refreshDetailsVisibility } from '../detailsFolding';
 import { refreshFoldVisibility } from '../folding';
+import { refreshHtmlWrappers } from '../htmlWrapperLayout';
 
 const debug = logger('parent:');
 
@@ -119,6 +121,8 @@ class Parent extends TreeNode {
 
         this.children.append(...children);
         refreshFoldVisibility(this, children.some(node => isFoldableHeading(node) && node.folded));
+        refreshDetailsVisibility(this);
+        refreshHtmlWrappers(this);
 
         if (source === ChangeSource.User) {
             children.forEach((node) => {
@@ -199,6 +203,8 @@ class Parent extends TreeNode {
         );
 
         refreshFoldVisibility(this, isFoldableHeading(newNode) && newNode.folded);
+        refreshDetailsVisibility(this);
+        refreshHtmlWrappers(this);
 
         if (source === ChangeSource.User) {
             const path = newNode._getJsonPath();

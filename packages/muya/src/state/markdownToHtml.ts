@@ -7,7 +7,9 @@ import exportStyle from '../assets/styles/exportStyle.css?inline';
 import { EXPORT_DOMPURIFY_CONFIG } from '../config';
 import { isHTMLElement, sanitize, unescapeHTML } from '../utils';
 import loadRenderer from '../utils/diagram';
+import { DIAGRAM_TYPES, diagramTypeOfLang } from '../utils/diagram/fence';
 import { renderMermaid } from '../utils/diagram/mermaid';
+import { renderDiagram } from '../utils/diagram/render';
 
 import { getHighlightHtml } from '../utils/marked';
 import { sanitizeExportHtml } from '../utils/sanitizeExportHtml';
@@ -91,64 +93,33 @@ export class MarkdownToHtml {
     }
 
     private async _renderDiagram() {
-        const selector
-            = 'code.language-vega-lite, code.language-plantuml, code.language-flowchart, code.language-sequence';
+        const types = DIAGRAM_TYPES.filter(type => type !== 'mermaid');
+        const selector = types.map(type => `code.language-${type}`).join(', ');
         const codes = this._exportContainer!.querySelectorAll(selector);
 
         for (const code of codes) {
             const rawCode = unescapeHTML(code.innerHTML);
-            const functionType = (() => {
-                if (/plantuml/.test(code.className))
-                    return 'plantuml';
-                else if (/flowchart/.test(code.className))
-                    return 'flowchart';
-                else if (/sequence/.test(code.className))
-                    return 'sequence';
-                else
-                    return 'vega-lite';
-            })();
-            const render = await loadRenderer(functionType);
+            const matchedClass = [...code.classList].find(cls => cls.startsWith('language-'));
+            const functionType = diagramTypeOfLang(matchedClass?.slice('language-'.length) ?? '');
+            if (!functionType || functionType === 'mermaid')
+                continue;
             const preParent = code.parentNode;
             if (!isHTMLElement(preParent))
                 continue;
             const diagramContainer = document.createElement('div');
             diagramContainer.classList.add(functionType);
             preParent.replaceWith(diagramContainer);
-            const options = {};
-            if (functionType === 'vega-lite') {
-                Object.assign(options, {
-                    actions: false,
-                    tooltip: false,
-                    renderer: 'svg',
-                    theme: 'latimes', // only render light theme
-                    // Parse the spec to an AST and evaluate expressions with the
-                    // interpreter instead of compiling them via `new Function`,
-                    // which the sandboxed renderer's CSP blocks (`unsafe-eval`
-                    // is not granted) — without this the embed throws and the
-                    // chart renders as `< Invalid Diagram >`.
-                    ast: true,
-                });
-            }
-            else if (functionType === 'sequence') {
-                Object.assign(options, {
-                    theme: this._muya?.options.sequenceTheme ?? 'hand',
-                });
-            }
 
             try {
-                if (functionType === 'plantuml') {
-                    const diagram = render.parse(rawCode, this._muya?.options.plantumlServer);
-                    diagramContainer.innerHTML = '';
-                    diagram.insertImgElement(diagramContainer);
-                }
-                else if (functionType === 'flowchart' || functionType === 'sequence') {
-                    const diagram = render.parse(rawCode);
-                    diagramContainer.innerHTML = '';
-                    diagram.drawSVG(diagramContainer, options);
-                }
-                else if (functionType === 'vega-lite') {
-                    await render(diagramContainer, JSON.parse(rawCode), options);
-                }
+                await renderDiagram({
+                    type: functionType,
+                    code: rawCode,
+                    target: diagramContainer,
+                    vegaTheme: 'latimes',
+                    mermaidTheme: 'default',
+                    plantumlServer: this._muya?.options.plantumlServer ?? 'https://www.plantuml.com/plantuml',
+                    sequenceTheme: this._muya?.options.sequenceTheme ?? 'hand',
+                });
             }
             catch {
                 diagramContainer.innerHTML = '< Invalid Diagram >';

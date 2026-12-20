@@ -2,6 +2,7 @@ import type { ILexOption } from './types';
 import { Marked } from 'marked';
 import { markedHighlight } from 'marked-highlight';
 import Prism from 'prismjs';
+import { DIAGRAM_TYPES } from '../diagram/fence';
 import compactNestedLists from './compactNestedLists';
 import emojiExtension from './extensions/emoji';
 import fancyListsHtmlExtension from './extensions/fancyListsHtml';
@@ -18,19 +19,11 @@ import fm, { frontMatterRender } from './frontMatter';
 import { DEFAULT_OPTIONS } from './options';
 import walkTokens from './walkTokens';
 
-const DIAGRAM_TYPE = [
-    'mermaid',
-    'plantuml',
-    'vega-lite',
-    'flowchart',
-    'sequence',
-];
-
 function highlight(code: string, lang: string) {
     if (!lang)
         return code;
 
-    if (DIAGRAM_TYPE.includes(lang))
+    if ((DIAGRAM_TYPES as readonly string[]).includes(lang))
         return code;
 
     const grammar = Prism.languages[lang];

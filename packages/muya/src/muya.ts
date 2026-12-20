@@ -92,6 +92,13 @@ const PARAGRAPH_LABEL_MAP: Record<string, string> = {
     'vega-lite': 'diagram vega-lite',
     'flowchart': 'diagram flowchart',
     'sequence': 'diagram sequence',
+    'dot': 'diagram dot',
+    'wavedrom': 'diagram wavedrom',
+    'abc': 'diagram abc',
+    'dbml': 'diagram dbml',
+    'd2': 'diagram d2',
+    'nomnoml': 'diagram nomnoml',
+    'echarts': 'diagram echarts',
 };
 
 // The outmost-block labels that wrap a cross-block selection into a list.

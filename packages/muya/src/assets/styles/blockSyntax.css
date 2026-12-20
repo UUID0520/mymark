@@ -190,8 +190,26 @@
     transform: translateX(-2px) rotate(-45deg);
 }
 
-.mu-container .mu-folded-content {
+.mu-container .mu-folded-content,
+.mu-container .mu-details-folded,
+.mu-container figure.mu-html-block.mu-html-wrapper-marker:not(.mu-active, .mu-disable-html-render) {
     display: none;
+}
+
+.mu-container .mu-html-align-left {
+    text-align: left;
+}
+
+.mu-container .mu-html-align-center {
+    text-align: center;
+}
+
+.mu-container .mu-html-align-right {
+    text-align: right;
+}
+
+.mu-container .mu-html-align-justify {
+    text-align: justify;
 }
 
 /* block quote */
@@ -900,6 +918,10 @@ figure.mu-diagram-block .mu-diagram-preview img {
 figure.mu-diagram-block .mu-diagram-preview > svg {
     max-width: 100%;
     height: auto;
+}
+
+figure.mu-html-block .mu-html-preview details > summary {
+    cursor: pointer;
 }
 
 figure.mu-html-block .mu-html-preview > pre {

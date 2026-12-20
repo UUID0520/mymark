@@ -3,6 +3,28 @@ import loadRenderer from './index';
 
 let renderCount = 0;
 let renderQueue: Promise<void> = Promise.resolve();
+let zenumlReady: Promise<void> | null = null;
+
+const ZENUM_DIRECTIVE = /^\s*(?:%%\{[\s\S]*?\}%%\s*)*(?:---\r?\n[\s\S]*?\r?\n---\s*)?zenuml\b/i;
+
+function isZenumlDiagram(code: string | undefined, target: HTMLElement): boolean {
+    const source = code ?? target.textContent ?? '';
+    return ZENUM_DIRECTIVE.test(source);
+}
+
+async function ensureZenumlRegistered(mermaid: Mermaid): Promise<void> {
+    if (typeof mermaid.registerExternalDiagrams !== 'function')
+        return;
+    if (!zenumlReady) {
+        zenumlReady = loadRenderer('mermaid-zenuml')
+            .then(zenuml => mermaid.registerExternalDiagrams([zenuml]))
+            .catch((err) => {
+                zenumlReady = null;
+                throw err;
+            });
+    }
+    await zenumlReady;
+}
 
 interface IMermaidRenderOptions {
     target: HTMLElement;
@@ -15,6 +37,9 @@ interface IMermaidRenderOptions {
 export function renderMermaid({ target, theme, code }: IMermaidRenderOptions): Promise<void> {
     const result = renderQueue.then(async () => {
         const mermaid: Mermaid = await loadRenderer('mermaid');
+        if (isZenumlDiagram(code, target))
+            await ensureZenumlRegistered(mermaid);
+
         mermaid.initialize({
             startOnLoad: false,
             securityLevel: 'strict',

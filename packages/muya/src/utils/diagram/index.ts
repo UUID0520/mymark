@@ -13,6 +13,11 @@ async function loadRenderer(name: string) {
                 rendererCache.set(name, m.default);
                 break;
 
+            case 'mermaid-zenuml':
+                m = await import('@mermaid-js/mermaid-zenuml');
+                rendererCache.set(name, m.default);
+                break;
+
             case 'vega-lite':
                 m = await import('vega-embed');
                 rendererCache.set(name, m.default);
@@ -26,6 +31,36 @@ async function loadRenderer(name: string) {
             case 'sequence':
                 m = await import('./sequence');
                 rendererCache.set(name, m.default);
+                break;
+
+            case 'dot':
+                m = await import('@viz-js/viz');
+                rendererCache.set(name, m);
+                break;
+
+            case 'wavedrom':
+                m = await import('wavedrom');
+                rendererCache.set(name, m.default ?? m);
+                break;
+
+            case 'abc':
+                m = await import('abcjs');
+                rendererCache.set(name, m.default ?? m);
+                break;
+
+            case 'nomnoml':
+                m = await import('nomnoml');
+                rendererCache.set(name, m.default ?? m);
+                break;
+
+            case 'echarts':
+                m = await import('echarts');
+                rendererCache.set(name, m);
+                break;
+
+            case 'd2':
+                m = await import('@terrastruct/d2');
+                rendererCache.set(name, m.D2);
                 break;
 
             default:

@@ -5,6 +5,8 @@ import { sanitize } from '../../../utils';
 import { getImageSrc } from '../../../utils/image';
 import logger from '../../../utils/logger';
 import Parent from '../../base/parent';
+import { analyzeDetailsTags, isDetailsOpen, refreshDetailsVisibility, setDetailsOpen } from '../../detailsFolding';
+import { refreshHtmlWrappers } from '../../htmlWrapperLayout';
 
 const debug = logger('htmlPreview:');
 
@@ -73,6 +75,27 @@ class HTMLPreview extends Parent {
 
             this.domNode!.innerHTML
                 = doc.documentElement!.querySelector('body')!.innerHTML;
+
+            const detailsSummary = analyzeDetailsTags(this._html);
+            if (!disableHtml && detailsSummary.unmatchedOpens.length > 0) {
+                const allDetails = Array.from(this.domNode!.querySelectorAll('details'));
+                const detailsEl = allDetails[allDetails.length - 1];
+                if (detailsEl) {
+                    detailsEl.addEventListener('toggle', () => {
+                        const owner = this.parent;
+                        if (!owner)
+                            return;
+                        const current = isDetailsOpen(owner);
+                        if (current === undefined || current !== detailsEl.open)
+                            setDetailsOpen(owner, detailsEl.open);
+                    });
+                }
+            }
+        }
+
+        if (this.parent?.parent) {
+            refreshDetailsVisibility(this.parent.parent);
+            refreshHtmlWrappers(this.parent.parent);
         }
     }
 

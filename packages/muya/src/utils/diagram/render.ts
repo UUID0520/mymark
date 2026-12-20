@@ -1,7 +1,11 @@
+import { dbmlToMermaidEr } from './dbml';
 import loadRenderer from './index';
 import { renderMermaid } from './mermaid';
 
 const RAPHAEL_DESC = /^Created with Rapha/;
+let waveDromCount = 0;
+let vizInstancePromise: Promise<import('@viz-js/viz').Viz> | null = null;
+let d2InstancePromise: Promise<import('@terrastruct/d2').D2> | null = null;
 
 // Supply a viewBox for fixed-size SVGs so responsive sizing scales instead of clips.
 // Return false until dimensions are available.
@@ -118,6 +122,64 @@ export async function renderDiagramForExport({
     await renderDiagram({ ...options, code });
 }
 
+async function renderExtendedDiagram(type: string, code: string, target: HTMLElement): Promise<void> {
+    const render = await loadRenderer(type);
+    switch (type) {
+        case 'dot': {
+            if (!vizInstancePromise)
+                vizInstancePromise = render.instance();
+            const viz = await vizInstancePromise!;
+            target.replaceChildren(viz.renderSVGElement(code));
+            break;
+        }
+        case 'wavedrom': {
+            const onml = render.renderAny(++waveDromCount, JSON.parse(code), render.waveSkin);
+            target.innerHTML = render.onml.stringify(onml);
+            break;
+        }
+        case 'abc': {
+            target.innerHTML = '';
+            render.renderAbc(target, code, { responsive: 'resize' });
+            if (!target.querySelector('svg'))
+                throw new Error('Unable to render ABC music notation.');
+            break;
+        }
+        case 'nomnoml': {
+            target.innerHTML = render.renderSvg(code);
+            break;
+        }
+        case 'echarts': {
+            const spec = JSON.parse(code);
+            const measured = Math.round(target.clientWidth || target.parentElement?.clientWidth || 680);
+            const width = Math.min(960, Math.max(320, measured));
+            const chart = render.init(null, undefined, { renderer: 'svg', ssr: true, width, height: 320 });
+            try {
+                chart.setOption({ ...spec, animation: false });
+                target.innerHTML = chart.renderToSVGString();
+            }
+            finally {
+                chart.dispose();
+            }
+            break;
+        }
+        case 'd2': {
+            const D2Ctor = render as typeof import('@terrastruct/d2').D2;
+            if (!d2InstancePromise)
+                d2InstancePromise = Promise.resolve().then(() => new D2Ctor());
+            const d2 = await d2InstancePromise!;
+            const compiled = await d2.compile(code, { pad: 24 });
+            target.innerHTML = await d2.render(compiled.diagram, {
+                ...compiled.renderOptions,
+                noXMLTag: true,
+                pad: 24,
+            });
+            break;
+        }
+        default:
+            throw new Error(`Unknown diagram name ${type}`);
+    }
+}
+
 export async function renderDiagram({
     type,
     code,
@@ -132,20 +194,22 @@ export async function renderDiagram({
         return;
     }
 
+    if (type === 'dbml') {
+        await renderMermaid({ code: dbmlToMermaidEr(code), target, theme: mermaidTheme });
+        return;
+    }
+
+    if (type === 'dot' || type === 'wavedrom' || type === 'abc' || type === 'nomnoml' || type === 'echarts' || type === 'd2') {
+        await renderExtendedDiagram(type, code, target);
+        return;
+    }
+
     const render = await loadRenderer(type);
-    const options = {};
-    if (type === 'vega-lite') {
-        Object.assign(options, {
-            actions: false,
-            tooltip: false,
-            renderer: 'svg',
-            theme: vegaTheme,
-            ast: true,
-        });
-    }
-    else if (type === 'sequence') {
-        Object.assign(options, { theme: sequenceTheme });
-    }
+    const options = type === 'vega-lite'
+        ? { actions: false, tooltip: false, renderer: 'svg', theme: vegaTheme, ast: true }
+        : type === 'sequence'
+            ? { theme: sequenceTheme }
+            : {};
 
     if (type === 'plantuml') {
         const diagram = render.parse(code, plantumlServer);

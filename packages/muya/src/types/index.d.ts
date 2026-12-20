@@ -17,6 +17,7 @@ declare module 'joplin-turndown-plugin-gfm';
 declare module 'prismjs/plugins/keep-markup/prism-keep-markup';
 declare module 'prismjs/dependencies';
 declare module 'snapsvg-cjs';
+declare module 'wavedrom';
 
 declare module 'flowchart.js' {
     interface IFlowChartDrawOptions {

@@ -5,6 +5,7 @@ import type { ScrollPage } from './scrollPage';
 import type { TBlockPath } from './types';
 import { CLASS_NAMES } from '../config';
 import { headingLevel, hiddenByFoldedSections, isFoldableHeading } from './commonMark/atxHeading/foldSection';
+import { isHiddenByDetailsFold, revealDetailsForBlock } from './detailsFolding';
 
 // A stable tail keeps newly inserted content after a folded section visible.
 const foldEnds = new WeakMap<IFoldableHeading, TreeNode>();
@@ -121,6 +122,8 @@ function getContainingFoldedHeadings(block: TreeNode): IFoldableHeading[] {
 
 /** Includes enclosing containers and the captured boundaries of folded sections. */
 export function isHiddenByFold(block: TreeNode): boolean {
+    if (isHiddenByDetailsFold(block))
+        return true;
     let target = block;
     while (target.parent && !target.isScrollPage) {
         if (hiddenBlocksByParent.get(target.parent)?.has(target))
@@ -132,6 +135,7 @@ export function isHiddenByFold(block: TreeNode): boolean {
 
 /** Reveal a target without unfolding unrelated sections or the target heading itself. */
 export function revealBlock(block: TreeNode): void {
+    revealDetailsForBlock(block);
     if (!isHiddenByFold(block))
         return;
     for (const heading of getContainingFoldedHeadings(block))
