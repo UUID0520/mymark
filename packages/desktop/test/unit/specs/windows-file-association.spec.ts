@@ -19,7 +19,17 @@ const tauriConf = JSON.parse(
 
 const EXPECTED_EXTENSIONS = ['md', 'markdown', 'mmd', 'mdown', 'mdtxt', 'mdtext', 'mdx']
 
-describe('Tauri Windows bundle & Markdown file association (src-tauri/tauri.conf.json)', () => {
+describe('Tauri bundles & Markdown file association (src-tauri/tauri.conf.json)', () => {
+  it.each([
+    { platform: 'Windows', installers: ['nsis'] },
+    { platform: 'macOS', installers: ['dmg'] },
+    { platform: 'Linux', installers: ['deb', 'rpm', 'appimage'] }
+  ])('enables an uploadable installer for $platform', ({ installers }) => {
+    const targets = tauriConf.bundle?.targets ?? 'all'
+    const enabled = Array.isArray(targets) ? targets : [targets]
+    expect(enabled.some((target) => target === 'all' || installers.includes(target))).toBe(true)
+  })
+
   it('enables NSIS bundling with per-user/per-machine install mode', () => {
     expect(tauriConf.bundle?.active).toBe(true)
     expect(tauriConf.bundle?.windows?.nsis?.installMode).toBe('both')

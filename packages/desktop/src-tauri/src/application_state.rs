@@ -815,6 +815,35 @@ pub struct RecoveryStore {
     user_data_path: String,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftKey {
+    window_id: String,
+    document_id: String,
+    hash: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftSummary {
+    key: DraftKey,
+    title: String,
+    pub path: Option<String>,
+    updated_at_ms: i64,
+}
+
+pub fn save_draft_copy(path: &Path, markdown: &str) -> Result<(), String> {
+    use std::io::Write;
+    let dir = path.parent().ok_or("Missing draft destination")?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+    temp.write_all(markdown.as_bytes())
+        .map_err(|e| e.to_string())?;
+    temp.as_file().sync_all().map_err(|e| e.to_string())?;
+    temp.persist_noclobber(path)
+        .map_err(|e| e.error.to_string())?;
+    Ok(())
+}
+
 impl RecoveryStore {
     pub fn new(user_data_path: &str) -> Self {
         Self {
@@ -860,6 +889,87 @@ impl RecoveryStore {
             }
         }
         out
+    }
+
+    fn draft(&self, window: &str, id: &str) -> Option<(DraftSummary, String)> {
+        let path = self.pathname(window, id).ok()?;
+        let meta = fs::symlink_metadata(&path).ok()?;
+        if !meta.is_file() || !fs::symlink_metadata(path.parent()?).ok()?.is_dir() {
+            return None;
+        }
+        let record = serde_json::from_slice::<RecoveryRecord>(&fs::read(path).ok()?).ok()?;
+        let RecoveryRecord::Dirty {
+            schema_version: 1,
+            owner_window_id,
+            document_id,
+            document,
+            updated_at_ms,
+            markdown,
+            content_sha256,
+            ..
+        } = record
+        else {
+            return None;
+        };
+        if owner_window_id != window
+            || document_id != id
+            || document.id != id
+            || content_sha256_bytes(markdown.as_bytes()) != content_sha256
+        {
+            return None;
+        }
+        let path = match document.resource {
+            DocumentResource::File { location, .. } => Some(location.path),
+            DocumentResource::Untitled => None,
+        };
+        let summary = DraftSummary {
+            key: DraftKey {
+                window_id: owner_window_id,
+                document_id,
+                hash: content_sha256,
+            },
+            title: document.title,
+            path,
+            updated_at_ms,
+        };
+        Some((summary, markdown))
+    }
+
+    // Blank startup has no previous window snapshot, but its recovery files can still exist.
+    pub fn list_drafts(&self) -> Result<Vec<DraftSummary>, String> {
+        let root = Path::new(&self.user_data_path).join("recovery");
+        let windows = match fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut drafts = Vec::new();
+        for entry in windows.flatten() {
+            let window = entry.file_name().to_string_lossy().into_owned();
+            if !valid_identity(&window) || !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let Ok(files) = fs::read_dir(entry.path()) else {
+                continue;
+            };
+            for file in files.flatten() {
+                let name = file.file_name();
+                let Some(id) = name.to_str().and_then(|s| s.strip_suffix(".json")) else {
+                    continue;
+                };
+                if let Some((summary, _)) = self.draft(&window, id) {
+                    drafts.push(summary);
+                }
+            }
+        }
+        drafts.sort_by_key(|d| std::cmp::Reverse(d.updated_at_ms));
+        Ok(drafts)
+    }
+
+    pub fn read_draft(&self, key: &DraftKey) -> Result<(DraftSummary, String), String> {
+        self.draft(&key.window_id, &key.document_id)
+            .filter(|(summary, _)| summary.key == *key)
+            .ok_or_else(|| crate::i18n::t("drafts.changed"))
     }
 
     pub fn write(&self, record: &RecoveryRecord) -> Result<(), String> {
@@ -1234,6 +1344,7 @@ impl DocumentRegistry {
         id: &str,
         location: FileLocation,
         title: String,
+        image_edit: Option<&crate::image_move::ImageEdit>,
     ) -> Result<(), String> {
         let entry = self
             .entries
@@ -1252,6 +1363,32 @@ impl DocumentRegistry {
         };
         entry.snapshot.resource = new_res.clone();
         entry.snapshot.title = title.clone();
+        if let Some(edit) = image_edit {
+            let disk = DocumentContentState::Disk {
+                baseline: edit.baseline.clone(),
+            };
+            entry.baseline = Some(edit.baseline.clone());
+            let mut saved = entry
+                .saved
+                .as_ref()
+                .map(|s| s.snapshot.clone())
+                .unwrap_or_else(|| entry.snapshot.clone());
+            saved.content = disk.clone();
+            entry.saved = Some(SavedDocument {
+                snapshot: saved,
+                text_hash: content_sha256_str(&edit.saved_markdown),
+            });
+            if entry.markdown == edit.previous && edit.markdown != edit.previous {
+                entry.revision += 1;
+                entry.markdown.clone_from(&edit.markdown);
+            }
+            entry.snapshot.content = match entry.snapshot.content {
+                DocumentContentState::Disk { .. } => disk,
+                _ => DocumentContentState::Recovery {
+                    content_revision: entry.revision,
+                },
+            };
+        }
         if let Some(saved) = &mut entry.saved {
             saved.snapshot.resource = new_res;
             saved.snapshot.title = title;
@@ -1828,6 +1965,7 @@ impl CheckpointService {
         document_id: &str,
         location: FileLocation,
         title: String,
+        image_edit: Option<&crate::image_move::ImageEdit>,
     ) -> Result<PersistResult, String> {
         if !self
             .get_window(window_id)
@@ -1836,7 +1974,8 @@ impl CheckpointService {
         {
             return Err("Document cannot be relocated while saving".to_string());
         }
-        self.documents.relocate(document_id, location, title)?;
+        self.documents
+            .relocate(document_id, location, title, image_edit)?;
         self.refresh_documents(window_id)?;
         Ok(self.persist_result(window_id))
     }
@@ -2142,6 +2281,154 @@ mod tests {
             save_format: sample_save_format(),
             view: None,
         }
+    }
+
+    fn draft_fixture(text: &str, time: i64, path: Option<&Path>) -> RecoveryRecord {
+        let id = create_state_id();
+        let mut document = sample_untitled_doc(
+            &id,
+            DocumentContentState::Recovery {
+                content_revision: 1,
+            },
+        );
+        if let Some(path) = path {
+            document.title = "周报.md".into();
+            document.resource = DocumentResource::File {
+                location: create_file_location(&path.to_string_lossy()).unwrap(),
+                pending_creation: false,
+            };
+        }
+        RecoveryRecord::Dirty {
+            schema_version: 1,
+            owner_window_id: create_state_id(),
+            document_id: id,
+            content_revision: 1,
+            updated_at_ms: time,
+            document,
+            markdown: text.into(),
+            content_sha256: content_sha256_str(text),
+            baseline: None,
+        }
+    }
+
+    #[test]
+    fn drafts_survive_blank_start_and_are_read_in_time_order_across_windows() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::new(&temp.path().to_string_lossy());
+        let original = temp.path().join("周报.md");
+        fs::write(&original, "on disk").unwrap();
+        let older = draft_fixture("未命名", 5, None);
+        let newer = draft_fixture("待恢复", 12, Some(&original));
+        store.write(&newer).unwrap();
+        store.write(&older).unwrap();
+        let dir = temp.path().join("recovery").join(older.owner_window_id());
+        fs::write(dir.join("broken.json"), "{").unwrap();
+        store
+            .write(&RecoveryRecord::Discarded {
+                schema_version: 1,
+                owner_window_id: create_state_id(),
+                document_id: create_state_id(),
+                content_revision: 2,
+                updated_at_ms: 13,
+            })
+            .unwrap();
+        let mut damaged = draft_fixture("changed", 14, None);
+        if let RecoveryRecord::Dirty { content_sha256, .. } = &mut damaged {
+            content_sha256.clear();
+        }
+        store.write(&damaged).unwrap();
+        let drafts = store.list_drafts().unwrap();
+        assert_eq!(drafts.len(), 2);
+        assert_eq!(drafts[0].title, "周报.md");
+        assert!(drafts[1].path.is_none());
+        assert_eq!(store.read_draft(&drafts[1].key).unwrap().1, "未命名");
+        let (_, body) = store.read_draft(&drafts[0].key).unwrap();
+        assert_eq!(body, "待恢复");
+        assert!(save_draft_copy(&original, &body).is_err());
+        let copy = temp.path().join("周报-找回.md");
+        save_draft_copy(&copy, &body).unwrap();
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "待恢复");
+        assert_eq!(fs::read_to_string(&original).unwrap(), "on disk");
+        assert_eq!(store.list_drafts().unwrap().len(), 2);
+        store
+            .remove(newer.owner_window_id(), newer.document_id())
+            .unwrap();
+        assert!(store.read_draft(&drafts[0].key).is_err());
+    }
+
+    #[test]
+    fn draft_preview_rejects_changed_content_and_invalid_identifiers() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::new(&temp.path().to_string_lossy());
+        let mut rec = draft_fixture("old", 1, None);
+        store.write(&rec).unwrap();
+        let mut key = store.list_drafts().unwrap().remove(0).key;
+        if let RecoveryRecord::Dirty {
+            markdown,
+            content_sha256,
+            ..
+        } = &mut rec
+        {
+            *markdown = "new".into();
+            *content_sha256 = content_sha256_str(markdown);
+        }
+        store.write(&rec).unwrap();
+        assert!(store.read_draft(&key).is_err());
+        key.document_id = "../other".into();
+        assert!(store.read_draft(&key).is_err());
+    }
+
+    #[test]
+    fn relocation_rewrites_recovery_without_marking_unsaved_edits_saved() {
+        let mut registry = DocumentRegistry::default();
+        let id = create_state_id();
+        let owner = create_state_id();
+        let mut doc = sample_untitled_doc(
+            &id,
+            DocumentContentState::Recovery {
+                content_revision: 2,
+            },
+        );
+        doc.resource = DocumentResource::File {
+            location: create_file_location("old.md").unwrap(),
+            pending_creation: false,
+        };
+        let options = RegisteredDocumentContent {
+            document_id: id.clone(),
+            markdown: "dirty ![](img/a.png)".into(),
+            content_revision: Some(2),
+            saved: None,
+            baseline: None,
+        };
+        registry
+            .register(&owner, doc, options.markdown.clone(), &options)
+            .unwrap();
+        let edit = crate::image_move::ImageEdit {
+            previous: options.markdown,
+            markdown: "dirty ![](../img/a.png)".into(),
+            saved_markdown: "![](../img/a.png)".into(),
+            baseline: DiskBaseline::Present {
+                exists: true,
+                size_bytes: 17,
+                mtime_ms: 100.,
+                raw_sha256: "next".into(),
+            },
+        };
+        registry
+            .relocate(
+                &id,
+                create_file_location("archive/new.md").unwrap(),
+                "new.md".into(),
+                Some(&edit),
+            )
+            .unwrap();
+        assert_eq!(registry.text(&id).unwrap(), "dirty ![](../img/a.png)");
+        assert_eq!(registry.baseline(&id).unwrap().raw_sha256(), Some("next"));
+        let pending = registry.pending_records(23);
+        assert!(
+            matches!(&pending[0], RecoveryRecord::Dirty { markdown, content_revision: 3, document, .. }
+            if markdown == "dirty ![](../img/a.png)" && document.title == "new.md")
+        );
     }
 
     #[test]

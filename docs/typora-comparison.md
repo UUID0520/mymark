@@ -4,6 +4,8 @@
 
 对照 [Typora 桌面版功能清单](./typora-features.md) 的 115 项操作，MyMark 已实现 32 项，部分实现 50 项，未实现 33 项。**建议先补文稿移动时的图片联动和手动草稿恢复**，再完善日常编辑、导航和导出。
 
+> **范围注释（2026-12-20）**：B16–B24（「AI、同步与扩展」，9 项）暂不纳入当前排期，原文仅标注保留。按此口径剩余 106 项：已实现 32、部分实现 49、未实现 25；P0 2 / P1 21 / P2 41 / P3 10。
+
 核对日期为 2026 年 12 月 20 日。依据 MyMark 当前代码（提交 `e21f3b8`）。下表按原清单编号计数，同一个功能可能支撑多项操作，数量不代表开发工作量或产品完成百分比。
 
 | 范围        | 项数 | 已实现 | 部分实现 | 未实现 |  P0 |  P1 |  P2 |  P3 |
@@ -39,7 +41,7 @@
 
 ### P2 与 P3 的依赖
 
-P2 可先做文章列表与排序（A06、A59、A62），再做分栏与恢复（B02、B03）、模板与快速插入（B10、B04）、公式编号与交叉引用（A53、B15）。P3 中的历史差异（B19）可复用版本浏览（A72），图表扩展（B24）依赖扩展管理（B23）。AI、同步、发布等独立方向可按需求单独评估。
+P2 可先做文章列表与排序（A06、A59、A62），再做分栏与恢复（B02、B03）、模板与快速插入（B10、B04）、公式编号与交叉引用（A53、B15）。P3 中的历史差异（B19）可复用版本浏览（A72），图表扩展（B24）依赖扩展管理（B23）。AI、同步、发布等独立方向可按需求单独评估。（按当前口径，B19、B23、B24 所属的「AI、同步与扩展」暂不纳入范围，本段仅保留原记录。）
 
 ## 按模块查阅
 
@@ -59,6 +61,8 @@ P2 可先做文章列表与排序（A06、A59、A62），再做分栏与恢复�
 | [多文档与导航](#多文档与导航)       |    6 |      0 |        4 |      2 |   0 |   1 |   5 |   0 |
 | [写作与审阅](#写作与审阅)           |    9 |      0 |        0 |      9 |   0 |   1 |   3 |   5 |
 | [AI、同步与扩展](#ai同步与扩展)     |    9 |      0 |        1 |      8 |   0 |   0 |   1 |   8 |
+
+> ⏸ 模块表中「AI、同步与扩展」一行（9 项）暂不纳入当前范围，计数保留供查阅。
 
 ## Typora 1.14 稳定版
 
@@ -237,17 +241,19 @@ P2 可先做文章列表与排序（A06、A59、A62），再做分栏与恢复�
 
 ### AI、同步与扩展
 
-| 编号 | 功能                                                                | 状态     | 优先级 | MyMark 现状                                                                                                                                             | 补齐建议                                                                                  | 代码定位                                                                                                                                                                  |
-| ---- | ------------------------------------------------------------------- | -------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| B16  | [AI 对话与改稿](./typora-operation-examples.md#b16-ai-对话与改稿)   | 未实现   | P3     | 未见模型配置、文档问答、选区改写及逐段接受界面。                                                                                                        | 若纳入范围，先做可选模型和选区改写预览，确保用户能拒绝且可撤销。                          | [设置·5](../packages/desktop/src/renderer/src/prefComponents/categories.ts#L5) [状态·27](../packages/desktop/src/renderer/src/store/commandCenter.ts#L27)                 |
-| B17  | [外部智能体](./typora-operation-examples.md#b17-外部智能体)         | 未实现   | P3     | 命令行负责启动，未见向外部智能体提供文稿访问和修改的接口。                                                                                              | 先明确只读范围、授权和修改确认，再考虑 MCP 接入。                                         | [后端·49](../packages/desktop/src-tauri/src/cli.rs#L49) [后端·469](../packages/desktop/src-tauri/src/lib.rs#L469)                                                         |
-| B18  | [文件夹同步](./typora-operation-examples.md#b18-文件夹同步)         | 未实现   | P3     | 本地文件监听和外部变更处理可配合网盘，未见 WebDAV 或 OneDrive 同步客户端。                                                                              | 优先验证外部同步冲突，再评估目录绑定、远端版本检测与冲突副本。                            | [后端·870](../packages/desktop/src-tauri/src/watcher.rs#L870) [状态·1443](../packages/desktop/src/renderer/src/store/editor.ts#L1443)                                     |
-| B19  | [历史差异](./typora-operation-examples.md#b19-历史差异)             | 未实现   | P3     | 恢复记录面向当前工作区，未见 Git 或时间机器的版本枚举与比较。                                                                                           | 在 A72 的对比和恢复界面上增加历史来源。                                                   | [后端·814](../packages/desktop/src-tauri/src/application_state.rs#L814) [后端·207](../packages/desktop/src-tauri/src/app_state_types.rs#L207)                             |
-| B20  | [Git 提交与推送](./typora-operation-examples.md#b20-git-提交与推送) | 未实现   | P3     | 未见仓库变更选择、提交或推送命令。                                                                                                                      | 按需接入本地 Git，明确显示暂存范围、目标分支和推送结果。                                  | [桌面·60](../packages/desktop/src/renderer/src/commands/index.ts#L60) [后端·5345](../packages/desktop/src-tauri/src/session_host.rs#L5345)                                |
-| B21  | [博客发布](./typora-operation-examples.md#b21-博客发布)             | 未实现   | P3     | 当前导出写本地文件，未见发布站点、远程草稿或文章更新绑定。                                                                                              | 先支持一个站点的草稿发布、远程文章绑定和更新。                                            | [后端·5945](../packages/desktop/src-tauri/src/session_host.rs#L5945) [后端·20](../packages/desktop/src-tauri/src/pandoc.rs#L20)                                           |
-| B22  | [命令行批处理](./typora-operation-examples.md#b22-命令行批处理)     | 未实现   | P2     | 命令行接受启动选项和文件参数，未见无界面转换子命令。                                                                                                    | 先开放单文件与目录递归转换，定义重名策略、失败清单和退出码。格式化与发布可后续接入。      | [后端·49](../packages/desktop/src-tauri/src/cli.rs#L49) [后端·405](../packages/desktop/src-tauri/src/pandoc.rs#L405)                                                      |
-| B23  | [扩展商店](./typora-operation-examples.md#b23-扩展商店)             | 未实现   | P3     | 存在内部命令注册和 Muya 工具注册，未见面向用户的安装、权限管理与卸载流程。                                                                              | 明确可扩展接口和权限模型后，再评估本地扩展安装与商店。                                    | [状态·27](../packages/desktop/src/renderer/src/store/commandCenter.ts#L27) [编辑器·1854](../packages/desktop/src/renderer/src/components/editorWithTabs/editor.vue#L1854) |
-| B24  | [图表扩展](./typora-operation-examples.md#b24-图表扩展)             | 部分实现 | P3     | 内置 12 种围栏图表（含 PlantUML 远端服务、Graphviz `dot`、D2、DBML 子集转 Mermaid 等），围栏类型由代码列举，新增 7 类暂未接入 `/` 菜单及导出/打印样式。 | 与 B23 共用扩展管理，允许用户安装、启停和卸载图表渲染器，并补齐新增图表的菜单与导出样式。 | [引擎·3](../packages/muya/src/utils/diagram/fence.ts#L3) [引擎·36](../packages/muya/src/utils/diagram/index.ts#L36)                                                       |
+> ⏸ **暂不纳入当前范围（2026-12-20）**：B16–B24 共 9 项在优先级列标有「⏸ 暂缓」，仅作资料保留，不参与当前排期；原始内容未删除。
+
+| 编号 | 功能                                                                | 状态     | 优先级    | MyMark 现状                                                                                                                                             | 补齐建议                                                                                  | 代码定位                                                                                                                                                                  |
+| ---- | ------------------------------------------------------------------- | -------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B16  | [AI 对话与改稿](./typora-operation-examples.md#b16-ai-对话与改稿)   | 未实现   | P3 ⏸ 暂缓 | 未见模型配置、文档问答、选区改写及逐段接受界面。                                                                                                        | 若纳入范围，先做可选模型和选区改写预览，确保用户能拒绝且可撤销。                          | [设置·5](../packages/desktop/src/renderer/src/prefComponents/categories.ts#L5) [状态·27](../packages/desktop/src/renderer/src/store/commandCenter.ts#L27)                 |
+| B17  | [外部智能体](./typora-operation-examples.md#b17-外部智能体)         | 未实现   | P3 ⏸ 暂缓 | 命令行负责启动，未见向外部智能体提供文稿访问和修改的接口。                                                                                              | 先明确只读范围、授权和修改确认，再考虑 MCP 接入。                                         | [后端·49](../packages/desktop/src-tauri/src/cli.rs#L49) [后端·469](../packages/desktop/src-tauri/src/lib.rs#L469)                                                         |
+| B18  | [文件夹同步](./typora-operation-examples.md#b18-文件夹同步)         | 未实现   | P3 ⏸ 暂缓 | 本地文件监听和外部变更处理可配合网盘，未见 WebDAV 或 OneDrive 同步客户端。                                                                              | 优先验证外部同步冲突，再评估目录绑定、远端版本检测与冲突副本。                            | [后端·870](../packages/desktop/src-tauri/src/watcher.rs#L870) [状态·1443](../packages/desktop/src/renderer/src/store/editor.ts#L1443)                                     |
+| B19  | [历史差异](./typora-operation-examples.md#b19-历史差异)             | 未实现   | P3 ⏸ 暂缓 | 恢复记录面向当前工作区，未见 Git 或时间机器的版本枚举与比较。                                                                                           | 在 A72 的对比和恢复界面上增加历史来源。                                                   | [后端·814](../packages/desktop/src-tauri/src/application_state.rs#L814) [后端·207](../packages/desktop/src-tauri/src/app_state_types.rs#L207)                             |
+| B20  | [Git 提交与推送](./typora-operation-examples.md#b20-git-提交与推送) | 未实现   | P3 ⏸ 暂缓 | 未见仓库变更选择、提交或推送命令。                                                                                                                      | 按需接入本地 Git，明确显示暂存范围、目标分支和推送结果。                                  | [桌面·60](../packages/desktop/src/renderer/src/commands/index.ts#L60) [后端·5345](../packages/desktop/src-tauri/src/session_host.rs#L5345)                                |
+| B21  | [博客发布](./typora-operation-examples.md#b21-博客发布)             | 未实现   | P3 ⏸ 暂缓 | 当前导出写本地文件，未见发布站点、远程草稿或文章更新绑定。                                                                                              | 先支持一个站点的草稿发布、远程文章绑定和更新。                                            | [后端·5945](../packages/desktop/src-tauri/src/session_host.rs#L5945) [后端·20](../packages/desktop/src-tauri/src/pandoc.rs#L20)                                           |
+| B22  | [命令行批处理](./typora-operation-examples.md#b22-命令行批处理)     | 未实现   | P2 ⏸ 暂缓 | 命令行接受启动选项和文件参数，未见无界面转换子命令。                                                                                                    | 先开放单文件与目录递归转换，定义重名策略、失败清单和退出码。格式化与发布可后续接入。      | [后端·49](../packages/desktop/src-tauri/src/cli.rs#L49) [后端·405](../packages/desktop/src-tauri/src/pandoc.rs#L405)                                                      |
+| B23  | [扩展商店](./typora-operation-examples.md#b23-扩展商店)             | 未实现   | P3 ⏸ 暂缓 | 存在内部命令注册和 Muya 工具注册，未见面向用户的安装、权限管理与卸载流程。                                                                              | 明确可扩展接口和权限模型后，再评估本地扩展安装与商店。                                    | [状态·27](../packages/desktop/src/renderer/src/store/commandCenter.ts#L27) [编辑器·1854](../packages/desktop/src/renderer/src/components/editorWithTabs/editor.vue#L1854) |
+| B24  | [图表扩展](./typora-operation-examples.md#b24-图表扩展)             | 部分实现 | P3 ⏸ 暂缓 | 内置 12 种围栏图表（含 PlantUML 远端服务、Graphviz `dot`、D2、DBML 子集转 Mermaid 等），围栏类型由代码列举，新增 7 类暂未接入 `/` 菜单及导出/打印样式。 | 与 B23 共用扩展管理，允许用户安装、启停和卸载图表渲染器，并补齐新增图表的菜单与导出样式。 | [引擎·3](../packages/muya/src/utils/diagram/fence.ts#L3) [引擎·36](../packages/muya/src/utils/diagram/index.ts#L36)                                                       |
 
 ## 核验范围与待复查项
 

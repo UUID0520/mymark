@@ -110,6 +110,7 @@ export class MarkdownToHtml {
             diagramContainer.classList.add(functionType);
             preParent.replaceWith(diagramContainer);
 
+            await loadRenderer(functionType === 'dbml' ? 'mermaid' : functionType);
             try {
                 await renderDiagram({
                     type: functionType,

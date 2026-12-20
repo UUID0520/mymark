@@ -34,4 +34,18 @@ describe('export container cleanup', () => {
 
         expect(document.querySelectorAll('.mu-render-container')).toHaveLength(0);
     });
+
+    it('keeps exporting surrounding text when a loaded renderer rejects the diagram syntax', async () => {
+        loadRenderer.mockResolvedValue({
+            parse() {
+                throw new Error('Invalid syntax');
+            },
+        });
+
+        const html = await new MarkdownToHtml(`${PLANTUML_DOC}\nAfter diagram`).renderHtml();
+
+        expect(html).toContain('Invalid Diagram');
+        expect(html).toContain('After diagram');
+        expect(document.querySelectorAll('.mu-render-container')).toHaveLength(0);
+    });
 });

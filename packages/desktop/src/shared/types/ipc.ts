@@ -50,7 +50,24 @@ export type SaveDocumentResult =
 
 import type { StateIpcInvokeChannels, StateIpcMainEvents } from './applicationState'
 
+export interface DraftKey {
+  windowId: string
+  documentId: string
+  hash: string
+}
+
+export interface DraftSummary {
+  key: DraftKey
+  title: string
+  path: string | null
+  updatedAtMs: number
+}
+
 export interface IpcInvokeChannels extends StateIpcInvokeChannels {
+  'mt::drafts::list': { args: []; ret: DraftSummary[] }
+  'mt::drafts::preview': { args: [key: DraftKey]; ret: string }
+  'mt::drafts::open-copy': { args: [key: DraftKey]; ret: boolean }
+  'mt::drafts::save-copy': { args: [key: DraftKey]; ret: string | null }
   'mt::get-recently-used-documents': { args: []; ret: RecentDocument[] }
   'mt::project-remove-root': { args: [key: string]; ret: boolean }
   'mt::project-retry-root': { args: [key: string]; ret: boolean }
@@ -92,7 +109,7 @@ export interface IpcInvokeChannels extends StateIpcInvokeChannels {
   'mt::fs::is-directory': { args: [path: string]; ret: boolean }
   'mt::fs::is-executable': { args: [path: string]; ret: boolean }
   'mt::fs::is-file': { args: [path: string]; ret: boolean }
-  'mt::fs::move': { args: [src: string, dest: string]; ret: void }
+  'mt::fs::move': { args: [src: string, dest: string]; ret: boolean }
   'mt::fs::output-file': { args: [path: string, data: string | Uint8Array]; ret: void }
   'mt::fs::path-exists': { args: [path: string]; ret: boolean }
   'mt::fs::read-file': { args: [path: string, encoding?: string]; ret: string | Uint8Array }
@@ -255,6 +272,7 @@ export interface IpcMainEventChannels extends StateIpcMainEvents {
   'mt::keybinding-updated': [bindings?: Readonly<Record<string, string>>]
   'mt::menu::click': [payload: string | { windowId?: number; id?: string; popupId?: string }]
   'mt::menu::closed': [payload?: { windowId?: number; popupId?: string }]
+  'mt::show-drafts': []
   'mt::new-untitled-tab': [selected?: boolean, markdown?: string]
   'mt::project-roots-changed': [snapshot: ProjectRootsSnapshot]
   'mt::pandoc-not-exists': [opts: Record<string, unknown>]

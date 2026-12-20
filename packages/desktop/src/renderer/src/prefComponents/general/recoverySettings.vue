@@ -40,6 +40,16 @@
         :disable="busy"
         :on-change="(checked) => save({ [key]: checked })"
       />
+      <el-button
+        size="small"
+        @click="showDrafts = true"
+      >
+        {{ t('drafts.title') }}
+      </el-button>
+      <draft-recovery
+        v-if="showDrafts"
+        @close="showDrafts = false"
+      />
       <p
         v-if="error"
         class="notes"
@@ -52,7 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import Compound from '../common/compound/index.vue'
 import CurSelect from '../common/select/index.vue'
 import Bool from '../common/bool/index.vue'
@@ -65,6 +75,8 @@ import type {
   UserPreferences
 } from '@shared/types/preferences'
 
+const DraftRecovery = defineAsyncComponent(() => import('@/components/draftRecovery/index.vue'))
+const showDrafts = ref(false)
 const props = defineProps<{
   value: RecoveryPreferences
   update: (patch: Partial<RecoveryPreferences>) => Promise<PreferenceUpdateResult>

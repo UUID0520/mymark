@@ -116,11 +116,35 @@ class WindowSession {
           style: 'crit'
         })
       }),
-      onEvent('mt::state::document-relocated', (_event, document, revision) => {
+      onEvent('mt::state::document-relocated', (_event, document, revision, edit, contentRevision) => {
         const file = this._editor.tabs.find((file) => file.id === document.id)
         if (!file || (this._serverRevision.get(document.id) ?? -1) > revision) return
         this._serverRevision.set(document.id, revision)
         this._applyResource(file, document)
+        if (!edit) return
+        file.lastSavedMarkdown = edit.savedMarkdown
+        file.acceptedDiskSha256 = undefined
+        const observed = this._observed.get(file.id)
+        if (observed) {
+          observed.revision = Math.max(observed.revision, contentRevision)
+          observed.markdown = edit.markdown
+          observed.pending = false
+        }
+        // A local edit arriving after the native checkpoint must win over the returned snapshot.
+        if (file.markdown !== edit.previous) {
+          this._schedule()
+          return
+        }
+        file.markdown = edit.markdown
+        file.isSaved = document.content.kind === 'disk'
+        file.blocks = undefined
+        if (file.id === this._editor.currentFile?.id) {
+          bus.emit('file-changed', {
+            id: file.id, markdown: edit.markdown, cursor: file.cursor, history: file.history,
+            muyaIndexCursor: file.muyaIndexCursor, scrollTop: file.scrollTop, isReload: true
+          })
+          bus.emit('invalidate-image-cache')
+        }
       }),
       onEvent('mt::state::context-changed', (_event, initialized) => {
         void this._applyInitialization(initialized, true).catch((error) => this._failure(error))

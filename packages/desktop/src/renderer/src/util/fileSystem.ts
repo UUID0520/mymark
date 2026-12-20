@@ -16,11 +16,11 @@ export interface PasteOptions {
   type: PasteType
 }
 
-export const paste = async({ src, dest, type }: PasteOptions): Promise<void> => {
+export const paste = async({ src, dest, type }: PasteOptions): Promise<boolean | void> => {
   return type === 'cut' ? fileUtils.move(src, dest) : fileUtils.copy(src, dest)
 }
 
-export const rename = async(src: string, dest: string): Promise<void> => {
+export const rename = async(src: string, dest: string): Promise<boolean | void> => {
   return fileUtils.move(src, dest)
 }
 

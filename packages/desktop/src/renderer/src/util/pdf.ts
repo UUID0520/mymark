@@ -23,11 +23,11 @@ export interface PdfCssOptions {
 
 export const getCssForOptions = async(options: PdfCssOptions): Promise<string> => {
   const {
-    type,
-    pageMarginTop,
-    pageMarginRight,
-    pageMarginBottom,
-    pageMarginLeft,
+    type = 'pdf',
+    pageMarginTop = 20,
+    pageMarginRight = 15,
+    pageMarginBottom = 20,
+    pageMarginLeft = 15,
     fontFamily,
     fontSize,
     lineHeight,

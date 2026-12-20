@@ -614,7 +614,8 @@ export const useProjectStore = defineStore('project', () => {
         cb.dest = dest
 
         paste(cb as PasteOptions)
-          .then(() => {
+          .then((moved) => {
+            if (moved === false) return
             clipboard.value = null
           })
           .catch((err) => {
@@ -693,7 +694,8 @@ export const useProjectStore = defineStore('project', () => {
     const dest = dirname + platformPath.sep + name
     if (platformPath.normalize(dest) === platformPath.normalize(src)) return
     rename(src, dest)
-      .then(() => {
+      .then((moved) => {
+        if (moved === false) return
         // Keep the selection on the new path so a following F2 / Delete acts on
         // the renamed node instead of the one that no longer exists.
         if (activeItem.value?.pathname === src) {

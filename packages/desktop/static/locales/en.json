@@ -1,4 +1,37 @@
 {
+  "drafts": {
+    "title": "Recover drafts",
+    "search": "Filter by title or path",
+    "hint": "Only unsaved recovery records are listed. Copies never replace existing files.",
+    "loading": "Loading…",
+    "empty": "No unsaved drafts found.",
+    "noMatches": "No matching drafts.",
+    "open": "Open as a copy",
+    "save": "Save a copy…",
+    "defaultName": "Recovered draft.md",
+    "suffix": "recovered",
+    "refresh": "Refresh",
+    "close": "Close",
+    "changed": "This draft changed or was removed. Refresh the list.",
+    "fileExists": "Choose a new file name to keep the existing file.",
+    "noEditor": "Open an editor window first.",
+    "saved": "Copy saved to {path}",
+    "error": "Cannot access this draft. {message}"
+  },
+  "imageMove": {
+    "title": "Keep images linked",
+    "summary": "{count} relative image path(s) in this document",
+    "folder": "Move image folder with the document?\n{source}\n→ {destination}",
+    "shared": "Another document may use this folder. It will stay in place.",
+    "conflict": "The target already exists or the folder cannot be moved.",
+    "changed": "The document changed. Review it and retry.",
+    "encoding": "The source encoding cannot be preserved. No files were moved.",
+    "differentDrive": "Relative image links cannot cross drives.",
+    "invalidPath": "Invalid document or image path.",
+    "keep": "Keep images in place",
+    "move": "Move image folder",
+    "note": "Keeping the images in place updates relative links only. Check references outside the project before moving a folder."
+  },
   "menu": {
     "counter": {
       "words": "Words",
