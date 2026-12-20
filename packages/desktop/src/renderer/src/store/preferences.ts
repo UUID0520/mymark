@@ -192,7 +192,7 @@ export const usePreferencesStore = defineStore('preferences', {
       sourceCodeLineNumbers: true,
       trimUnnecessaryCodeBlockEmptyLines: true,
       wrapCodeBlocks: false,
-      editorLineWidth: '',
+      editorLineWidth: '900px',
 
       autoPairBracket: true,
       autoPairMarkdownSyntax: true,

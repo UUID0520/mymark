@@ -55,16 +55,33 @@
           :value="codeFontFamily"
           :on-change="(value) => onSelectChange('codeFontFamily', value)"
         />
-        <text-box
+        <setting-row
           id="setting-editorLineWidth"
           :description="preferenceLabel('editorLineWidth')"
           :notes="preferenceNotes('editorLineWidth')"
-          :input="editorLineWidth"
-          default-value="800px / 80ch / 60%"
-          :regex-validator="/^(?:$|[0-9]+(?:ch|px|%)$)/"
-          :error-message="t('preferences.editor.textEditor.maxWidthInvalid')"
-          :on-change="(value) => onSelectChange('editorLineWidth', value)"
-        />
+        >
+          <template #default="{ descriptionId }">
+            <div
+              class="editor-width-segmented"
+              role="radiogroup"
+              :aria-label="preferenceLabel('editorLineWidth')"
+              :aria-describedby="descriptionId"
+            >
+              <button
+                v-for="option in editorWidthOptions"
+                :key="option.value"
+                type="button"
+                role="radio"
+                class="editor-width-segmented__option"
+                :class="{ 'is-active': option.value === activeEditorWidthValue }"
+                :aria-checked="option.value === activeEditorWidthValue"
+                @click="onSelectChange('editorLineWidth', option.value)"
+              >
+                {{ option.label }}
+              </button>
+            </div>
+          </template>
+        </setting-row>
       </template>
     </compound>
 
@@ -226,17 +243,20 @@
 <script setup lang="ts">
 import { preferenceLabel, preferenceNotes } from '@/prefComponents/registry'
 
+import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { usePreferencesStore } from '@/store/preferences'
 import type { PreferencesState } from '@/store/preferences'
+import { EDITOR_WIDTH_PRESETS, resolveEditorWidthPreset } from '@/util/editorWidth'
 import Compound from '../common/compound/index.vue'
 import FontTextBox from '../common/fontTextBox/index.vue'
 import Range from '../common/range/index.vue'
 import CurSelect from '../common/select/index.vue'
 import Bool from '../common/bool/index.vue'
-import TextBox from '../common/textBox/index.vue'
+import SettingRow from '../common/settingRow.vue'
 import {
+  getEditorWidthOptions,
   getTabSizeOptions,
   getEndOfLineOptions,
   getTextDirectionOptions,
@@ -254,6 +274,7 @@ const { t } = useI18n()
 const preferenceStore = usePreferencesStore()
 
 const defaultEncodingOptions = getDefaultEncodingOptions()
+const editorWidthOptions = computed(() => getEditorWidthOptions())
 
 const {
   fontSize,
@@ -281,6 +302,13 @@ const {
   trimTrailingNewline
 } = storeToRefs(preferenceStore)
 
+const activeEditorWidthValue = computed(() => {
+  const presetId = resolveEditorWidthPreset(editorLineWidth.value)
+  if (!presetId) return null
+  const preset = EDITOR_WIDTH_PRESETS.find((item) => item.id === presetId)
+  return preset ? preset.value : null
+})
+
 const onSelectChange = (type: keyof PreferencesState, value: unknown): void => {
   preferenceStore.SET_SINGLE_PREFERENCE({ type, value })
 }
@@ -297,5 +325,51 @@ const onSelectChange = (type: keyof PreferencesState, value: unknown): void => {
 .pref-editor .image-ctrl label {
   display: block;
   margin: 20px 0;
+}
+
+.editor-width-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--editorColor10);
+  border-radius: 8px;
+  background: var(--floatHoverColor);
+  box-sizing: border-box;
+}
+
+.editor-width-segmented__option {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--editorColor50);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.editor-width-segmented__option:hover:not(.is-active) {
+  color: var(--editorColor);
+  background: var(--editorColor04);
+}
+
+.editor-width-segmented__option.is-active {
+  background: var(--themeColor10);
+  border-color: var(--themeColor30);
+  color: var(--themeColor);
+}
+
+.editor-width-segmented__option:focus-visible {
+  outline: 1px solid var(--themeColor);
+  outline-offset: 1px;
 }
 </style>

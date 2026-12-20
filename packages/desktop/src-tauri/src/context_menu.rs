@@ -2,6 +2,7 @@ use serde::Deserialize;
 use tauri::menu::{ContextMenu, Menu, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, LogicalPosition, Position, WebviewWindow, Wry};
 use crate::i18n::{t, t_with};
+use crate::menu::MenuTemplateItem;
 use crate::spellchecker::SpellcheckerManager;
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -36,18 +37,33 @@ pub struct EditorContextMenuParams {
     pub y: f64,
 }
 
-pub fn show_editor_context_menu(
-    app: &AppHandle<Wry>,
-    window: &WebviewWindow<Wry>,
+fn cm_item(id: impl Into<String>, label: String, enabled: bool) -> MenuTemplateItem {
+    MenuTemplateItem {
+        id: Some(id.into()),
+        label: Some(label),
+        enabled: Some(enabled),
+        ..Default::default()
+    }
+}
+
+fn cm_separator() -> MenuTemplateItem {
+    MenuTemplateItem {
+        item_type: Some("separator".to_string()),
+        ..Default::default()
+    }
+}
+
+pub fn build_editor_context_menu_template(
     params: &EditorContextMenuParams,
     spellchecker: &SpellcheckerManager,
-) -> tauri::Result<()> {
-    let is_inside_editor = params.is_editable
-        && params.input_field_type.as_deref().unwrap_or("").is_empty()
-        && params.edit_flags.can_edit_richly;
+) -> Vec<MenuTemplateItem> {
+    // Allow non-rich editable targets (CodeMirror) to receive plain clipboard items.
+    let is_plain_editable = params.is_editable
+        && params.input_field_type.as_deref().unwrap_or("").is_empty();
+    let is_inside_editor = is_plain_editable && params.edit_flags.can_edit_richly;
 
-    if !is_inside_editor && !params.has_image_contents {
-        return Ok(());
+    if !is_plain_editable && !params.has_image_contents {
+        return Vec::new();
     }
 
     let trimmed_sel = params.selection_text.trim();
@@ -65,148 +81,159 @@ pub fn show_editor_context_menu(
     let word_trim = candidate_word.trim();
     let is_single_word = !word_trim.is_empty() && !word_trim.contains(char::is_whitespace);
 
-    let (is_misspelled, suggestions) = if is_inside_editor && spellchecker.is_enabled() && is_single_word {
-        spellchecker.check_word(word_trim)
-    } else {
-        (false, Vec::new())
-    };
+    let (is_misspelled, suggestions) =
+        if is_inside_editor && spellchecker.is_enabled() && is_single_word {
+            spellchecker.check_word(word_trim)
+        } else {
+            (false, Vec::new())
+        };
 
-    let menu = Menu::new(app)?;
+    let mut items = Vec::new();
 
     if cfg!(target_os = "macos") && has_text {
-        let lookup = MenuItem::with_id(
-            app,
+        items.push(cm_item(
             format!("cm.lookup:{}", trimmed_sel),
             t_with("contextMenu.lookUp", &[("selection", trimmed_sel)]),
             true,
-            None::<&str>,
-        )?;
-        menu.append(&lookup)?;
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        ));
+        items.push(cm_separator());
     }
 
     if is_inside_editor && !params.has_image_contents && spellchecker.is_enabled() {
-        let mut spell_builder = SubmenuBuilder::new(app, t("contextMenu.spelling"));
+        let mut spell_items = Vec::new();
         if !cfg!(target_os = "macos") {
-            let change_lang = MenuItem::with_id(
-                app,
+            spell_items.push(cm_item(
                 "cm.spell.switch-language",
                 t("contextMenu.changeLanguage"),
                 true,
-                None::<&str>,
-            )?;
-            spell_builder = spell_builder.item(&change_lang);
+            ));
         }
 
         if is_misspelled && !word_trim.is_empty() {
-            let add_dict = MenuItem::with_id(
-                app,
+            spell_items.push(cm_item(
                 format!("cm.spell.add:{}", word_trim),
                 t("contextMenu.addToDictionary"),
                 true,
-                None::<&str>,
-            )?;
-            spell_builder = spell_builder.item(&add_dict);
-
+            ));
             if !suggestions.is_empty() {
-                spell_builder = spell_builder.separator();
+                spell_items.push(cm_separator());
                 for s in suggestions {
-                    let rep = MenuItem::with_id(
-                        app,
+                    spell_items.push(cm_item(
                         format!("cm.spell.replace:{}|{}", word_trim, s),
                         s,
                         true,
-                        None::<&str>,
-                    )?;
-                    spell_builder = spell_builder.item(&rep);
+                    ));
                 }
             }
         } else {
-            let edit_dict = MenuItem::with_id(
-                app,
+            spell_items.push(cm_item(
                 "cm.spell.edit-dictionary",
                 t("contextMenu.editDictionary"),
                 true,
-                None::<&str>,
-            )?;
-            spell_builder = spell_builder.item(&edit_dict);
+            ));
         }
 
-        menu.append(&spell_builder.build()?)?;
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        items.push(MenuTemplateItem {
+            id: Some("cm.spelling".to_string()),
+            label: Some(t("contextMenu.spelling")),
+            item_type: Some("submenu".to_string()),
+            enabled: Some(true),
+            submenu: Some(spell_items),
+            ..Default::default()
+        });
+        items.push(cm_separator());
     }
 
     if is_inside_editor {
-        let ins_before = MenuItem::with_id(
-            app,
+        items.push(cm_item(
             "cm.insert-before",
             t("contextMenu.insertParagraphBefore"),
             true,
-            None::<&str>,
-        )?;
-        let ins_after = MenuItem::with_id(
-            app,
+        ));
+        items.push(cm_item(
             "cm.insert-after",
             t("contextMenu.insertParagraphAfter"),
             true,
-            None::<&str>,
-        )?;
-        menu.append(&ins_before)?;
-        menu.append(&ins_after)?;
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        ));
+        items.push(cm_separator());
     }
 
-    let cut = MenuItem::with_id(
-        app,
-        "cm.cut",
-        t("contextMenu.cut"),
-        can_cut,
-        None::<&str>,
-    )?;
-    let copy = MenuItem::with_id(
-        app,
-        "cm.copy",
-        t("contextMenu.copy"),
-        can_copy,
-        None::<&str>,
-    )?;
-    let paste = MenuItem::with_id(
-        app,
+    items.push(cm_item("cm.cut", t("contextMenu.cut"), can_cut));
+    items.push(cm_item("cm.copy", t("contextMenu.copy"), can_copy));
+    items.push(cm_item(
         "cm.paste",
         t("contextMenu.paste"),
         params.edit_flags.can_paste,
-        None::<&str>,
-    )?;
-    let copy_rich = MenuItem::with_id(
-        app,
-        "cm.copy-as-rich",
-        t("contextMenu.copyAsRich"),
-        can_copy,
-        None::<&str>,
-    )?;
-    let copy_html = MenuItem::with_id(
-        app,
-        "cm.copy-as-html",
-        t("contextMenu.copyAsHtml"),
-        can_copy,
-        None::<&str>,
-    )?;
-    let paste_plain = MenuItem::with_id(
-        app,
-        "cm.paste-as-plain-text",
-        t("contextMenu.pasteAsPlainText"),
-        params.edit_flags.can_paste,
-        None::<&str>,
-    )?;
+    ));
 
-    menu.append(&cut)?;
-    menu.append(&copy)?;
-    menu.append(&paste)?;
     if is_inside_editor {
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
-        menu.append(&copy_rich)?;
-        menu.append(&copy_html)?;
-        menu.append(&paste_plain)?;
+        items.push(cm_separator());
+        items.push(cm_item(
+            "cm.copy-as-rich",
+            t("contextMenu.copyAsRich"),
+            can_copy,
+        ));
+        items.push(cm_item(
+            "cm.copy-as-html",
+            t("contextMenu.copyAsHtml"),
+            can_copy,
+        ));
+        items.push(cm_item(
+            "cm.paste-as-plain-text",
+            t("contextMenu.pasteAsPlainText"),
+            params.edit_flags.can_paste,
+        ));
+    }
+
+    items
+}
+
+pub fn show_editor_context_menu(
+    app: &AppHandle<Wry>,
+    window: &WebviewWindow<Wry>,
+    params: &EditorContextMenuParams,
+    spellchecker: &SpellcheckerManager,
+) -> tauri::Result<()> {
+    let template = build_editor_context_menu_template(params, spellchecker);
+    if template.is_empty() {
+        return Ok(());
+    }
+
+    let menu = Menu::new(app)?;
+    for item in &template {
+        if item.item_type.as_deref() == Some("separator") {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+            continue;
+        }
+        let label = item.label.as_deref().unwrap_or("");
+        let enabled = item.enabled.unwrap_or(true);
+        if let Some(sub_items) = &item.submenu {
+            let mut builder = SubmenuBuilder::new(app, label);
+            for sub in sub_items {
+                if sub.item_type.as_deref() == Some("separator") {
+                    builder = builder.separator();
+                    continue;
+                }
+                let mi = MenuItem::with_id(
+                    app,
+                    sub.id.as_deref().unwrap_or(""),
+                    sub.label.as_deref().unwrap_or(""),
+                    sub.enabled.unwrap_or(true),
+                    None::<&str>,
+                )?;
+                builder = builder.item(&mi);
+            }
+            menu.append(&builder.build()?)?;
+        } else {
+            let mi = MenuItem::with_id(
+                app,
+                item.id.as_deref().unwrap_or(""),
+                label,
+                enabled,
+                None::<&str>,
+            )?;
+            menu.append(&mi)?;
+        }
     }
 
     let _ = menu.popup_at(
@@ -214,4 +241,79 @@ pub fn show_editor_context_menu(
         Position::Logical(LogicalPosition::new(params.x, params.y)),
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_spellchecker(dir: &str) -> SpellcheckerManager {
+        SpellcheckerManager::new(dir, false, "en-US".to_string())
+    }
+
+    fn item_ids(items: &[MenuTemplateItem]) -> Vec<String> {
+        items
+            .iter()
+            .filter_map(|it| {
+                if it.item_type.as_deref() == Some("separator") {
+                    Some("---".to_string())
+                } else {
+                    it.id.clone()
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn context_menu_template_gates_rich_plain_and_non_editable_targets() {
+        let temp = tempfile::tempdir().unwrap();
+        let spell = make_spellchecker(&temp.path().to_string_lossy());
+
+        let rich = build_editor_context_menu_template(
+            &EditorContextMenuParams {
+                is_editable: true,
+                edit_flags: ContextMenuEditFlags {
+                    can_cut: true,
+                    can_copy: true,
+                    can_paste: true,
+                    can_edit_richly: true,
+                },
+                selection_text: "hello".into(),
+                ..Default::default()
+            },
+            &spell,
+        );
+        let rich_ids = item_ids(&rich);
+        assert!(rich_ids.contains(&"cm.insert-before".to_string()));
+        assert!(rich_ids.contains(&"cm.cut".to_string()));
+        assert!(rich_ids.contains(&"cm.copy-as-rich".to_string()));
+        assert!(rich_ids.contains(&"cm.copy-as-html".to_string()));
+        assert!(rich_ids.contains(&"cm.paste-as-plain-text".to_string()));
+
+        let plain = build_editor_context_menu_template(
+            &EditorContextMenuParams {
+                is_editable: true,
+                edit_flags: ContextMenuEditFlags {
+                    can_cut: false,
+                    can_copy: false,
+                    can_paste: true,
+                    can_edit_richly: false,
+                },
+                ..Default::default()
+            },
+            &spell,
+        );
+        let plain_ids = item_ids(&plain);
+        assert_eq!(plain_ids, vec!["cm.cut", "cm.copy", "cm.paste"]);
+
+        let empty = build_editor_context_menu_template(
+            &EditorContextMenuParams {
+                is_editable: false,
+                has_image_contents: false,
+                ..Default::default()
+            },
+            &spell,
+        );
+        assert!(empty.is_empty());
+    }
 }

@@ -6,6 +6,7 @@ import type {
   IpcSendChannels,
   PlantumlFetchResult
 } from '@shared/types/ipc'
+import type { MenuTemplate } from '@shared/types/menu'
 import { assetUrlToFileUrl } from './assets'
 import { getNonTauriWindow, isTauriRuntime } from './runtime'
 
@@ -322,6 +323,40 @@ export const executeCommand = async(commandId: string): Promise<void> => {
     return
   }
   await invoke<void>('mt_execute_command', { commandId })
+}
+
+export const getApplicationMenuTemplate = async(): Promise<MenuTemplate> => {
+  if (!isTauriRuntime()) {
+    const testWin = getNonTauriWindow()
+    const testGet = testWin?.__MT_TEST_PLATFORM__?.getApplicationMenuTemplate as
+      | (() => Promise<MenuTemplate> | MenuTemplate)
+      | undefined
+    if (testGet) {
+      const res = await testGet()
+      return Array.isArray(res) ? res : []
+    }
+    return []
+  }
+  const res = await invoke<MenuTemplate>('mt_get_application_menu_template')
+  return Array.isArray(res) ? res : []
+}
+
+export const getEditorContextMenuTemplate = async(
+  params: Record<string, unknown>
+): Promise<MenuTemplate> => {
+  if (!isTauriRuntime()) {
+    const testWin = getNonTauriWindow()
+    const testGet = testWin?.__MT_TEST_PLATFORM__?.getEditorContextMenuTemplate as
+      | ((p: Record<string, unknown>) => Promise<MenuTemplate> | MenuTemplate)
+      | undefined
+    if (testGet) {
+      const res = await testGet(params)
+      return Array.isArray(res) ? res : []
+    }
+    return []
+  }
+  const res = await invoke<MenuTemplate>('mt_get_editor_context_menu_template', { params })
+  return Array.isArray(res) ? res : []
 }
 
 export const popupContextMenu = async(params: Record<string, unknown>): Promise<void> => {

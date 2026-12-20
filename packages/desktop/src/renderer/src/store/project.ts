@@ -215,6 +215,10 @@ export const useProjectStore = defineStore('project', () => {
     treeVersion.value++
     if (activeItem.value?.pathname && !FIND_ROOT(activeItem.value.pathname)) activeItem.value = {}
     if (snapshot.reason === 'replace' || snapshot.reason === 'remove') CLEAR_NAME_INPUT_STATE()
+    if (snapshot.reason === 'restore' && roots.value.length > 0) {
+      const layoutStore = useLayoutStore()
+      if (layoutStore.rightColumn === 'files') layoutStore.SET_SIDEBAR_TAB('files')
+    }
     if (['add', 'replace', 'reveal'].includes(snapshot.reason)) {
       SHOW_FILES()
       nextTick(() => bus.emit('SIDEBAR::focus-root', snapshot.targetKey))

@@ -16,6 +16,7 @@
       />
       <router-view class="pref-setting" />
     </div>
+    <web-context-menu />
   </div>
 </template>
 
@@ -25,6 +26,7 @@ import { usePreferencesStore } from '@/store/preferences'
 import { storeToRefs } from 'pinia'
 import TitleBar from '@/prefComponents/common/titlebar.vue'
 import SideBar from '@/prefComponents/sideBar/index.vue'
+import WebContextMenu from '@/components/webMenu/WebContextMenu.vue'
 import { addThemeStyle, addCustomStyle } from '@/util/theme'
 import { useSettingLocation } from '@/prefComponents/settingLocation'
 import { DEFAULT_STYLE } from '@/config'

@@ -41,7 +41,10 @@ use tauri::{AppHandle, Manager, State, WebviewWindow, Wry};
 
 use crate::cli::parse_process_args;
 use crate::clipboard::ClipboardImageWriteOptions;
-use crate::context_menu::{show_editor_context_menu, EditorContextMenuParams};
+use crate::context_menu::{
+    build_editor_context_menu_template, show_editor_context_menu, EditorContextMenuParams,
+};
+use crate::menu::MenuTemplateItem;
 use crate::net_fetch::{build_plantuml_url, fetch_image};
 use crate::paths::setup_environment;
 use crate::session_host::{report_fatal_startup_error, run_watcher_pump, SessionHost};
@@ -101,6 +104,25 @@ async fn mt_context_menu_popup(
     lock_unpoisoned(&host.windows).last_popup_label = Some(window.label().to_string());
     show_editor_context_menu(&app, &window, &params, &host.spellchecker)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn mt_get_application_menu_template(
+    window: WebviewWindow<Wry>,
+    host: State<'_, Arc<SessionHost>>,
+) -> Result<Vec<MenuTemplateItem>, String> {
+    lock_unpoisoned(&host.windows).last_popup_label = Some(window.label().to_string());
+    Ok(host.app_menu.get_application_menu_template(window.label()))
+}
+
+#[tauri::command]
+async fn mt_get_editor_context_menu_template(
+    window: WebviewWindow<Wry>,
+    host: State<'_, Arc<SessionHost>>,
+    params: EditorContextMenuParams,
+) -> Result<Vec<MenuTemplateItem>, String> {
+    lock_unpoisoned(&host.windows).last_popup_label = Some(window.label().to_string());
+    Ok(build_editor_context_menu_template(&params, &host.spellchecker))
 }
 
 #[tauri::command]
@@ -490,6 +512,8 @@ pub fn run() {
             mt_invoke,
             mt_send,
             mt_context_menu_popup,
+            mt_get_application_menu_template,
+            mt_get_editor_context_menu_template,
             mt_execute_command,
             mt_read_file_bytes,
             mt_write_file_bytes,

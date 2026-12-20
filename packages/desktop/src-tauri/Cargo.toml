@@ -1,6 +1,6 @@
 [package]
 name = "mymark"
-version = "0.25.0-dev"
+version = "0.0.1-dev"
 description = "MyMark - A simple and elegant markdown editor built with Tauri"
 authors = ["MyMark"]
 license = "MIT"

@@ -109,6 +109,7 @@
       "toggleSidebar": "切换侧边栏",
       "toggleTabbar": "切换标签栏",
       "commandPalette": "命令面板",
+      "readOnlyMode": "阅读模式",
       "sourceCodeMode": "源码模式",
       "typewriterMode": "打字机模式",
       "focusMode": "专注模式",
@@ -135,7 +136,7 @@
     "theme": {
       "theme": "主题(&T)",
       "dark": "深色",
-      "followThemDisabled": "跟随系统主题时无法选择主题",
+      "followThemDisabled": "已跟随系统外观，可选择当前明暗模式下的主题",
       "lightThemes": "浅色主题",
       "darkThemes": "深色主题",
       "ayuDark": "Ayu 深色",
@@ -253,7 +254,7 @@
     "toc": {
       "expand": "展开目录",
       "collapse": "收起目录",
-      "empty": "暂无标题",
+      "empty": "大纲内容为空",
       "resize": "调整目录宽度",
       "title": "目录",
       "expandAll": "全部展开",
@@ -261,8 +262,7 @@
     },
     "icons": {
       "files": "文件",
-      "search": "搜索",
-      "settings": "设置"
+      "outline": "大纲"
     },
     "move": {
       "title": "移动文件或文件夹",
@@ -287,13 +287,23 @@
     "restore": "向下还原",
     "close": "关闭",
     "documentStatistics": {
-      "title": "文档统计",
+      "title": "字数统计",
+      "minutes": "分钟",
+      "lines": "行",
+      "wordsShort": "词",
+      "charsShort": "字符",
+      "paragraphsShort": "段",
       "fileInformation": "文件信息",
       "created": "创建时间",
       "lastModified": "修改时间",
       "unavailable": "—",
       "open": "打开文档统计"
     }
+  },
+  "footerBar": {
+    "toggleSideBar": "显示 / 隐藏侧边栏",
+    "exitSourceCodeMode": "退出源代码模式",
+    "spellCheck": "拼写检查"
   },
   "commandPalette": {
     "placeholder": "输入要执行的命令",
@@ -503,9 +513,11 @@
         "fontSize": "字体大小",
         "lineHeight": "行高",
         "fontFamily": "字体系列",
-        "maxWidth": "编辑器内容最大宽度",
-        "maxWidthNotes": "编辑器内容的最大宽度。数字后需带单位 px、ch（字符数）或 %，例如 800px、80ch、60%。留空则使用默认宽度。",
-        "maxWidthInvalid": "请输入数字并带上单位 px、ch 或 %，例如 800px。",
+        "contentWidth": "内容区宽度",
+        "contentWidthNotes": "选择编辑器内容区的最大宽度。",
+        "widthStandard": "标准",
+        "widthWide": "宽",
+        "widthWider": "更宽",
         "codeFontFamily": "代码字体",
         "codeFontFamilyNotes": "适用于行内代码和代码块。"
       },

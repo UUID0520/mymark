@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::menu::{
     CheckMenuItem, ContextMenu, Menu, MenuItem, PredefinedMenuItem, Submenu, SubmenuBuilder,
 };
@@ -23,19 +23,206 @@ pub struct SelectionFormatState {
     pub affiliation: serde_json::Value,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuTemplateItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    #[serde(rename = "type")]
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub item_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accelerator: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submenu: Option<Vec<MenuTemplateItem>>,
+}
+
+const PARA_HEADING_ITEMS: &[(&str, &str, &str, &str)] = &[
+    ("paragraphMenuItem", "paragraph.paragraph", "menu.paragraph.paragraph", "p"),
+    ("heading1MenuItem", "paragraph.heading-1", "menu.paragraph.heading1", "atx-heading1"),
+    ("heading2MenuItem", "paragraph.heading-2", "menu.paragraph.heading2", "atx-heading2"),
+    ("heading3MenuItem", "paragraph.heading-3", "menu.paragraph.heading3", "atx-heading3"),
+    ("heading4MenuItem", "paragraph.heading-4", "menu.paragraph.heading4", "atx-heading4"),
+    ("heading5MenuItem", "paragraph.heading-5", "menu.paragraph.heading5", "atx-heading5"),
+    ("heading6MenuItem", "paragraph.heading-6", "menu.paragraph.heading6", "atx-heading6"),
+];
+
+const PARA_BLOCK_ITEMS: &[(&str, &str, &str, &str)] = &[
+    ("tableMenuItem", "paragraph.table", "menu.paragraph.table", "table"),
+    ("codeFencesMenuItem", "paragraph.code-fence", "menu.paragraph.codeFences", "code-fence"),
+    ("quoteBlockMenuItem", "paragraph.quote-block", "menu.paragraph.quoteBlock", "block-quote"),
+    ("githubAlertsMenuItem", "paragraph.github-alerts", "menu.paragraph.githubAlerts", "alert"),
+    ("mathBlockMenuItem", "paragraph.math-formula", "menu.paragraph.mathBlock", "math-block"),
+    ("htmlBlockMenuItem", "paragraph.html-block", "menu.paragraph.htmlBlock", "html-block"),
+];
+
+const PARA_LIST_ITEMS: &[(&str, &str, &str, &str)] = &[
+    ("orderListMenuItem", "paragraph.order-list", "menu.paragraph.orderedList", "order-list"),
+    ("bulletListMenuItem", "paragraph.bullet-list", "menu.paragraph.bulletList", "bullet-list"),
+    ("taskListMenuItem", "paragraph.task-list", "menu.paragraph.taskList", "task-list"),
+];
+
+const PARA_TRAILING_ITEMS: &[(&str, &str, &str, &str)] = &[
+    ("horizontalLineMenuItem", "paragraph.horizontal-line", "menu.paragraph.horizontalRule", "thematic-break"),
+    ("frontMatterMenuItem", "paragraph.front-matter", "menu.paragraph.frontMatter", "frontmatter"),
+];
+
+const FORMAT_STYLE_ITEMS: &[(&str, &str, &str, &str)] = &[
+    ("strongMenuItem", "format.strong", "menu.format.bold", "strong"),
+    ("emphasisMenuItem", "format.emphasis", "menu.format.italic", "em"),
+    ("underlineMenuItem", "format.underline", "menu.format.underline", "u"),
+    ("superscriptMenuItem", "format.superscript", "menu.format.superscript", "sup"),
+    ("subscriptMenuItem", "format.subscript", "menu.format.subscript", "sub"),
+    ("highlightMenuItem", "format.highlight", "menu.format.highlight", "mark"),
+];
+
+const FORMAT_INLINE_ITEMS: &[(&str, &str, &str, &str)] = &[
+    ("inlineCodeMenuItem", "format.inline-code", "menu.format.inlineCode", "inline_code"),
+    ("inlineMathMenuItem", "format.inline-math", "menu.format.inlineMath", "inline_math"),
+];
+
+const FORMAT_EXTRA_ITEMS: &[(&str, &str, &str, &str)] = &[
+    ("strikeMenuItem", "format.strike", "menu.format.strikethrough", "del"),
+    ("hyperlinkMenuItem", "format.hyperlink", "menu.format.hyperlink", "link"),
+    ("imageMenuItem", "format.image", "menu.format.image", "image"),
+];
+
+const LIGHT_THEMES: &[(&str, &str)] = &[
+    ("light", "menu.theme.cadmiumLight"),
+    ("ayu-light", "menu.theme.ayuLight"),
+    ("catppuccin-latte", "menu.theme.catppuccinLatte"),
+    ("everforest-light", "menu.theme.everforestLight"),
+    ("graphite", "menu.theme.graphiteLight"),
+    ("gruvbox-light", "menu.theme.gruvboxLight"),
+    ("rose-pine-dawn", "menu.theme.rosePineDawn"),
+    ("solarized-light", "menu.theme.solarizedLight"),
+    ("tokyo-night-light", "menu.theme.tokyoNightLight"),
+    ("ulysses", "menu.theme.ulyssesLight"),
+];
+
+const DARK_THEMES: &[(&str, &str)] = &[
+    ("dark", "menu.theme.cadmiumDark"),
+    ("ayu-dark", "menu.theme.ayuDark"),
+    ("ayu-mirage", "menu.theme.ayuMirage"),
+    ("catppuccin-mocha", "menu.theme.catppuccinMocha"),
+    ("cyberdream", "menu.theme.cyberdream"),
+    ("dracula", "menu.theme.dracula"),
+    ("everforest-dark", "menu.theme.everforestDark"),
+    ("gruvbox-dark", "menu.theme.gruvboxDark"),
+    ("horizon-dark", "menu.theme.horizonDark"),
+    ("kanagawa", "menu.theme.kanagawa"),
+    ("material-dark", "menu.theme.materialDark"),
+    ("monokai-pro", "menu.theme.monokaiPro"),
+    ("nightfox", "menu.theme.nightfox"),
+    ("nord", "menu.theme.nord"),
+    ("one-dark", "menu.theme.oneDark"),
+    ("oxocarbon-dark", "menu.theme.oxocarbonDark"),
+    ("palenight", "menu.theme.palenight"),
+    ("rose-pine", "menu.theme.rosePine"),
+    ("rose-pine-moon", "menu.theme.rosePineMoon"),
+    ("solarized-dark", "menu.theme.solarizedDark"),
+    ("synthwave-84", "menu.theme.synthwave84"),
+    ("tokyo-night", "menu.theme.tokyoNight"),
+    ("tokyo-night-storm", "menu.theme.tokyoNightStorm"),
+];
+
+fn all_paragraph_items() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str, &'static str)> {
+    PARA_HEADING_ITEMS
+        .iter()
+        .chain(PARA_BLOCK_ITEMS)
+        .chain(PARA_LIST_ITEMS)
+        .chain(PARA_TRAILING_ITEMS)
+}
+
+fn all_format_check_items() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str, &'static str)> {
+    FORMAT_STYLE_ITEMS
+        .iter()
+        .chain(FORMAT_INLINE_ITEMS)
+        .chain(FORMAT_EXTRA_ITEMS)
+}
+
+fn effective_enabled(flags: &PreservedMenuFlags, state_key: &str, base: bool) -> bool {
+    if flags.reading_mode && READING_MODE_IDS.contains(&state_key) {
+        false
+    } else {
+        base
+    }
+}
+
+fn clean_accelerator(accel: Option<String>) -> Option<String> {
+    accel.filter(|s| !s.trim().is_empty())
+}
+
+fn tpl_item(id: &str, label: String, enabled: bool, accel: Option<String>) -> MenuTemplateItem {
+    MenuTemplateItem {
+        id: Some(id.to_string()),
+        label: Some(label),
+        enabled: Some(enabled),
+        accelerator: clean_accelerator(accel),
+        ..Default::default()
+    }
+}
+
+fn tpl_check(
+    id: &str,
+    label: String,
+    enabled: bool,
+    checked: bool,
+    accel: Option<String>,
+) -> MenuTemplateItem {
+    MenuTemplateItem {
+        id: Some(id.to_string()),
+        label: Some(label),
+        item_type: Some("checkbox".to_string()),
+        enabled: Some(enabled),
+        checked: Some(checked),
+        accelerator: clean_accelerator(accel),
+        ..Default::default()
+    }
+}
+
+fn tpl_separator() -> MenuTemplateItem {
+    MenuTemplateItem {
+        item_type: Some("separator".to_string()),
+        ..Default::default()
+    }
+}
+
+fn tpl_header(id: &str, label: String) -> MenuTemplateItem {
+    MenuTemplateItem {
+        id: Some(id.to_string()),
+        label: Some(label),
+        enabled: Some(false),
+        header: Some(true),
+        ..Default::default()
+    }
+}
+
+fn tpl_submenu(
+    id: &str,
+    label: String,
+    enabled: bool,
+    submenu: Vec<MenuTemplateItem>,
+) -> MenuTemplateItem {
+    MenuTemplateItem {
+        id: Some(id.to_string()),
+        label: Some(label),
+        item_type: Some("submenu".to_string()),
+        enabled: Some(enabled),
+        submenu: Some(submenu),
+        ..Default::default()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -142,6 +329,9 @@ struct PreservedMenuFlags {
     toc: bool,
     always_on_top: bool,
     line_ending: String,
+    format_disabled: bool,
+    current_formats: HashMap<String, bool>,
+    current_paragraph: String,
 }
 
 impl PreservedMenuFlags {
@@ -163,6 +353,9 @@ impl PreservedMenuFlags {
             } else {
                 "lf".to_string()
             },
+            format_disabled: false,
+            current_formats: HashMap::new(),
+            current_paragraph: String::new(),
         }
     }
 }
@@ -228,6 +421,15 @@ impl WindowMenuState {
         self.set_checked("lfLineEndingMenuItem", f.line_ending != "crlf");
         self.set_enabled_base("typewriterModeMenuItem", !f.source_code_mode);
         self.set_enabled_base("focusModeMenuItem", !f.source_code_mode);
+        for &(state_key, _, _, fmt_key) in all_format_check_items() {
+            self.set_enabled_base(state_key, !f.format_disabled);
+            let checked = f.current_formats.get(fmt_key).copied().unwrap_or(false);
+            self.set_checked(state_key, checked);
+        }
+        self.set_enabled_base("clearFormatMenuItem", !f.format_disabled);
+        for &(state_key, _, _, aff_kind) in all_paragraph_items() {
+            self.set_checked(state_key, f.current_paragraph == aff_kind);
+        }
         self.apply_reading_mode(f.reading_mode, f.has_document);
     }
 
@@ -258,7 +460,32 @@ pub struct AppMenuManager {
     windows: Mutex<HashMap<String, WindowMenuState>>,
 }
 
+fn theme_item_state(
+    id: &str,
+    active_theme: &str,
+    follow: bool,
+    sys_dark: bool,
+    is_dark: bool,
+) -> (bool, bool) {
+    // When following system appearance, only themes matching the current OS polarity are selectable.
+    let enabled = !follow || is_dark == sys_dark;
+    let checked = enabled && active_theme == id;
+    (enabled, checked)
+}
+
 impl AppMenuManager {
+    fn resolve_active_theme(&self, follow: bool, sys_dark: bool) -> String {
+        if follow {
+            if sys_dark {
+                self.preferences.get_string("darkModeTheme", "dark")
+            } else {
+                self.preferences.get_string("lightModeTheme", "light")
+            }
+        } else {
+            self.preferences.get_string("theme", "light")
+        }
+    }
+
     pub fn new(
         preferences: Arc<PreferencesStore>,
         keybindings: Arc<KeybindingsManager>,
@@ -594,37 +821,70 @@ impl AppMenuManager {
         }
     }
 
+    pub fn get_application_menu_template(&self, label: &str) -> Vec<MenuTemplateItem> {
+        let Some(flags) = lock_unpoisoned(&self.windows)
+            .get(label)
+            .map(|s| s.flags.clone())
+        else {
+            return Vec::new();
+        };
+        if flags.is_settings {
+            let kb = &self.keybindings;
+            vec![
+                self.build_file_submenu_template(&flags),
+                tpl_submenu(
+                    "edit",
+                    t("menu.edit.edit"),
+                    true,
+                    vec![
+                        tpl_item("pref.cut", t("menu.edit.cut"), true, kb.get_accelerator("edit.cut")),
+                        tpl_item("pref.copy", t("menu.edit.copy"), true, kb.get_accelerator("edit.copy")),
+                        tpl_item("pref.paste", t("menu.edit.paste"), true, kb.get_accelerator("edit.paste")),
+                        tpl_separator(),
+                        tpl_item("pref.selectAll", t("menu.edit.selectAll"), true, kb.get_accelerator("edit.select-all")),
+                    ],
+                ),
+                self.build_window_submenu_template(&flags),
+                self.build_theme_submenu_template(),
+                self.build_help_submenu_template(),
+            ]
+        } else {
+            let mut top = Vec::with_capacity(if cfg!(target_os = "macos") { 9 } else { 8 });
+            if cfg!(target_os = "macos") {
+                top.push(self.build_macos_app_submenu_template());
+            }
+            top.push(self.build_file_submenu_template(&flags));
+            top.push(self.build_edit_submenu_template(&flags));
+            top.push(self.build_paragraph_submenu_template(&flags));
+            top.push(self.build_format_submenu_template(&flags));
+            top.push(self.build_window_submenu_template(&flags));
+            top.push(self.build_theme_submenu_template());
+            top.push(self.build_view_submenu_template(&flags));
+            top.push(self.build_help_submenu_template());
+            top
+        }
+    }
+
     pub fn update_format_menu(&self, label: &str, is_disabled: bool, payload: &SelectionFormatState) {
         let mut guard = lock_unpoisoned(&self.windows);
         let Some(state) = guard.get_mut(label) else {
             return;
         };
-        let format_ids = [
-            ("strongMenuItem", "strong"),
-            ("emphasisMenuItem", "em"),
-            ("underlineMenuItem", "u"),
-            ("superscriptMenuItem", "sup"),
-            ("subscriptMenuItem", "sub"),
-            ("highlightMenuItem", "mark"),
-            ("inlineCodeMenuItem", "inline_code"),
-            ("inlineMathMenuItem", "inline_math"),
-            ("strikeMenuItem", "del"),
-            ("hyperlinkMenuItem", "link"),
-            ("imageMenuItem", "image"),
-            ("clearFormatMenuItem", "clear"),
-        ];
-        for (menu_id, key) in format_ids {
-            state.set_enabled_base(menu_id, !is_disabled);
-            if key != "clear" {
-                let checked = payload
-                    .formats
-                    .as_ref()
-                    .and_then(|m| m.get(key))
-                    .copied()
-                    .unwrap_or(false);
-                state.set_checked(menu_id, checked);
-            }
+        let formats = payload.formats.clone().unwrap_or_default();
+        // Persist live selection state even when native menu widgets are deferred in custom titlebar mode.
+        state.flags.format_disabled = is_disabled;
+        state.flags.current_formats = formats;
+        for &(state_key, _, _, fmt_key) in all_format_check_items() {
+            state.set_enabled_base(state_key, !is_disabled);
+            let checked = state
+                .flags
+                .current_formats
+                .get(fmt_key)
+                .copied()
+                .unwrap_or(false);
+            state.set_checked(state_key, checked);
         }
+        state.set_enabled_base("clearFormatMenuItem", !is_disabled);
     }
 
     pub fn update_paragraph_menu(&self, label: &str, payload: &SelectionFormatState) {
@@ -637,28 +897,9 @@ impl AppMenuManager {
             .get("type")
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        let para_ids = [
-            ("paragraphMenuItem", "p"),
-            ("heading1MenuItem", "atx-heading1"),
-            ("heading2MenuItem", "atx-heading2"),
-            ("heading3MenuItem", "atx-heading3"),
-            ("heading4MenuItem", "atx-heading4"),
-            ("heading5MenuItem", "atx-heading5"),
-            ("heading6MenuItem", "atx-heading6"),
-            ("tableMenuItem", "table"),
-            ("codeFencesMenuItem", "code-fence"),
-            ("quoteBlockMenuItem", "block-quote"),
-            ("githubAlertsMenuItem", "alert"),
-            ("mathBlockMenuItem", "math-block"),
-            ("htmlBlockMenuItem", "html-block"),
-            ("orderListMenuItem", "order-list"),
-            ("bulletListMenuItem", "bullet-list"),
-            ("taskListMenuItem", "task-list"),
-            ("horizontalLineMenuItem", "thematic-break"),
-            ("frontMatterMenuItem", "frontmatter"),
-        ];
-        for (id, kind) in para_ids {
-            state.set_checked(id, aff_type == kind);
+        state.flags.current_paragraph = aff_type.to_string();
+        for &(state_key, _, _, kind) in all_paragraph_items() {
+            state.set_checked(state_key, aff_type == kind);
         }
     }
 
@@ -718,12 +959,19 @@ impl AppMenuManager {
     }
 
     pub fn update_theme_checks(&self) {
-        let current = self.preferences.get_string("theme", "light");
         let follow = self.preferences.get_bool("followSystemTheme", false);
+        let sys_dark = crate::preferences::should_use_dark_colors();
+        let active = self.resolve_active_theme(follow, sys_dark);
         let guard = lock_unpoisoned(&self.windows);
         for state in guard.values() {
             for &id in crate::config::THEME_IDS {
-                state.set_checked(&format!("theme.{}", id), !follow && current == id);
+                let key = format!("theme.{}", id);
+                let is_dark = crate::config::is_dark_theme_id(Some(id));
+                let (enabled, checked) = theme_item_state(id, &active, follow, sys_dark, is_dark);
+                state.set_checked(&key, checked);
+                if let Some(chk) = state.checks.get(&key) {
+                    let _ = chk.set_enabled(enabled);
+                }
             }
         }
     }
@@ -879,7 +1127,7 @@ impl AppMenuManager {
         let cut = new_item(app, "edit.cut", &t("menu.edit.cut"), true, kb.get_accelerator("edit.cut"))?;
         let copy = new_item(app, "edit.copy", &t("menu.edit.copy"), true, kb.get_accelerator("edit.copy"))?;
         let paste = new_item(app, "edit.paste", &t("menu.edit.paste"), true, kb.get_accelerator("edit.paste"))?;
-        let copy_rich = new_item(app, "edit.copy-as-rich", &t("menu.edit.copyAsMarkdown"), true, kb.get_accelerator("edit.copy-as-rich"))?;
+        let copy_rich = new_item(app, "edit.copy-as-rich", &t("menu.edit.copyAsRich"), true, kb.get_accelerator("edit.copy-as-rich"))?;
         let copy_html = new_item(app, "edit.copy-as-html", &t("menu.edit.copyAsHtml"), true, kb.get_accelerator("edit.copy-as-html"))?;
         let paste_plain = new_item(app, "edit.paste-as-plaintext", &t("menu.edit.pasteAsPlainText"), true, kb.get_accelerator("edit.paste-as-plaintext"))?;
         let select_all = new_item(app, "edit.select-all", &t("menu.edit.selectAll"), true, kb.get_accelerator("edit.select-all"))?;
@@ -951,18 +1199,9 @@ impl AppMenuManager {
         checks: &mut HashMap<String, CheckMenuItem<Wry>>,
     ) -> tauri::Result<Submenu<Wry>> {
         let kb = &self.keybindings;
-        let defs = [
-            ("paragraphMenuItem", "paragraph.paragraph", t("menu.paragraph.paragraph")),
-            ("heading1MenuItem", "paragraph.heading-1", t("menu.paragraph.heading1")),
-            ("heading2MenuItem", "paragraph.heading-2", t("menu.paragraph.heading2")),
-            ("heading3MenuItem", "paragraph.heading-3", t("menu.paragraph.heading3")),
-            ("heading4MenuItem", "paragraph.heading-4", t("menu.paragraph.heading4")),
-            ("heading5MenuItem", "paragraph.heading-5", t("menu.paragraph.heading5")),
-            ("heading6MenuItem", "paragraph.heading-6", t("menu.paragraph.heading6")),
-        ];
         let mut builder = SubmenuBuilder::new(app, t("menu.paragraph.paragraph"));
-        for (check_id, cmd_id, label) in defs {
-            let chk = new_check(app, cmd_id, &label, true, false, kb.get_accelerator(cmd_id))?;
+        for &(check_id, cmd_id, i18n_key, _) in PARA_HEADING_ITEMS {
+            let chk = new_check(app, cmd_id, &t(i18n_key), true, false, kb.get_accelerator(cmd_id))?;
             checks.insert(check_id.into(), chk.clone());
             builder = builder.item(&chk);
         }
@@ -974,31 +1213,23 @@ impl AppMenuManager {
 
         let show_github_alerts = self.preferences.get_bool("githubAlerts", false);
         let show_tex_math = self.preferences.get_bool("texMathDollars", true);
-        let defs2 = [
-            ("tableMenuItem", "paragraph.table", t("menu.paragraph.table"), true),
-            ("codeFencesMenuItem", "paragraph.code-fence", t("menu.paragraph.codeFences"), true),
-            ("quoteBlockMenuItem", "paragraph.quote-block", t("menu.paragraph.quoteBlock"), true),
-            ("githubAlertsMenuItem", "paragraph.github-alerts", t("menu.paragraph.githubAlerts"), show_github_alerts),
-            ("mathBlockMenuItem", "paragraph.math-formula", t("menu.paragraph.mathBlock"), show_tex_math),
-            ("htmlBlockMenuItem", "paragraph.html-block", t("menu.paragraph.htmlBlock"), true),
-        ];
-        for (check_id, cmd_id, label, visible) in defs2 {
+        for &(check_id, cmd_id, i18n_key, _) in PARA_BLOCK_ITEMS {
+            let visible = match cmd_id {
+                "paragraph.github-alerts" => show_github_alerts,
+                "paragraph.math-formula" => show_tex_math,
+                _ => true,
+            };
             if !visible {
                 continue;
             }
-            let chk = new_check(app, cmd_id, &label, true, false, kb.get_accelerator(cmd_id))?;
+            let chk = new_check(app, cmd_id, &t(i18n_key), true, false, kb.get_accelerator(cmd_id))?;
             checks.insert(check_id.into(), chk.clone());
             builder = builder.item(&chk);
         }
         builder = builder.separator();
 
-        let defs3 = [
-            ("orderListMenuItem", "paragraph.order-list", t("menu.paragraph.orderedList")),
-            ("bulletListMenuItem", "paragraph.bullet-list", t("menu.paragraph.bulletList")),
-            ("taskListMenuItem", "paragraph.task-list", t("menu.paragraph.taskList")),
-        ];
-        for (check_id, cmd_id, label) in defs3 {
-            let chk = new_check(app, cmd_id, &label, true, false, kb.get_accelerator(cmd_id))?;
+        for &(check_id, cmd_id, i18n_key, _) in PARA_LIST_ITEMS {
+            let chk = new_check(app, cmd_id, &t(i18n_key), true, false, kb.get_accelerator(cmd_id))?;
             checks.insert(check_id.into(), chk.clone());
             builder = builder.item(&chk);
         }
@@ -1007,11 +1238,12 @@ impl AppMenuManager {
             .item(&new_item(app, "paragraph.loose-list-item", &t("menu.paragraph.looseListItem"), true, kb.get_accelerator("paragraph.loose-list-item"))?)
             .separator();
 
-        let hline = new_check(app, "paragraph.horizontal-line", &t("menu.paragraph.horizontalRule"), true, false, kb.get_accelerator("paragraph.horizontal-line"))?;
-        let fm = new_check(app, "paragraph.front-matter", &t("menu.paragraph.frontMatter"), true, false, kb.get_accelerator("paragraph.front-matter"))?;
-        checks.insert("horizontalLineMenuItem".into(), hline.clone());
-        checks.insert("frontMatterMenuItem".into(), fm.clone());
-        builder.item(&hline).item(&fm).build()
+        for &(check_id, cmd_id, i18n_key, _) in PARA_TRAILING_ITEMS {
+            let chk = new_check(app, cmd_id, &t(i18n_key), true, false, kb.get_accelerator(cmd_id))?;
+            checks.insert(check_id.into(), chk.clone());
+            builder = builder.item(&chk);
+        }
+        builder.build()
     }
 
     fn build_format_submenu(
@@ -1021,31 +1253,19 @@ impl AppMenuManager {
         checks: &mut HashMap<String, CheckMenuItem<Wry>>,
     ) -> tauri::Result<Submenu<Wry>> {
         let kb = &self.keybindings;
-        let defs = [
-            ("strongMenuItem", "format.strong", t("menu.format.bold")),
-            ("emphasisMenuItem", "format.emphasis", t("menu.format.italic")),
-            ("underlineMenuItem", "format.underline", t("menu.format.underline")),
-            ("superscriptMenuItem", "format.superscript", t("menu.format.superscript")),
-            ("subscriptMenuItem", "format.subscript", t("menu.format.subscript")),
-            ("highlightMenuItem", "format.highlight", t("menu.format.highlight")),
-        ];
         let mut builder = SubmenuBuilder::new(app, t("menu.format.format"));
-        for (check_id, cmd_id, label) in defs {
-            let chk = new_check(app, cmd_id, &label, true, false, kb.get_accelerator(cmd_id))?;
+        for &(check_id, cmd_id, i18n_key, _) in FORMAT_STYLE_ITEMS {
+            let chk = new_check(app, cmd_id, &t(i18n_key), true, false, kb.get_accelerator(cmd_id))?;
             checks.insert(check_id.into(), chk.clone());
             builder = builder.item(&chk);
         }
         builder = builder.separator();
         let show_tex_math = self.preferences.get_bool("texMathDollars", true);
-        let defs2 = [
-            ("inlineCodeMenuItem", "format.inline-code", t("menu.format.inlineCode"), true),
-            ("inlineMathMenuItem", "format.inline-math", t("menu.format.inlineMath"), show_tex_math),
-        ];
-        for (check_id, cmd_id, label, visible) in defs2 {
-            if !visible {
+        for &(check_id, cmd_id, i18n_key, _) in FORMAT_INLINE_ITEMS {
+            if cmd_id == "format.inline-math" && !show_tex_math {
                 continue;
             }
-            let chk = new_check(app, cmd_id, &label, true, false, kb.get_accelerator(cmd_id))?;
+            let chk = new_check(app, cmd_id, &t(i18n_key), true, false, kb.get_accelerator(cmd_id))?;
             checks.insert(check_id.into(), chk.clone());
             builder = builder.item(&chk);
         }
@@ -1102,8 +1322,9 @@ impl AppMenuManager {
         app: &AppHandle<Wry>,
         checks: &mut HashMap<String, CheckMenuItem<Wry>>,
     ) -> tauri::Result<Submenu<Wry>> {
-        let current = self.preferences.get_string("theme", "light");
         let follow = self.preferences.get_bool("followSystemTheme", false);
+        let sys_dark = crate::preferences::should_use_dark_colors();
+        let active = self.resolve_active_theme(follow, sys_dark);
         let mut builder = SubmenuBuilder::new(app, t("menu.theme.theme"));
 
         if follow {
@@ -1113,20 +1334,9 @@ impl AppMenuManager {
 
         let light_header = new_item(app, "theme.header.light", &t("menu.theme.lightThemes"), false, None)?;
         builder = builder.item(&light_header);
-        let light_themes = [
-            ("light", "menu.theme.cadmiumLight"),
-            ("ayu-light", "menu.theme.ayuLight"),
-            ("catppuccin-latte", "menu.theme.catppuccinLatte"),
-            ("everforest-light", "menu.theme.everforestLight"),
-            ("graphite", "menu.theme.graphiteLight"),
-            ("gruvbox-light", "menu.theme.gruvboxLight"),
-            ("rose-pine-dawn", "menu.theme.rosePineDawn"),
-            ("solarized-light", "menu.theme.solarizedLight"),
-            ("tokyo-night-light", "menu.theme.tokyoNightLight"),
-            ("ulysses", "menu.theme.ulyssesLight"),
-        ];
-        for (id, key) in light_themes {
-            let chk = new_check(app, &format!("theme.{}", id), &t(key), !follow, !follow && current == id, None)?;
+        for &(id, key) in LIGHT_THEMES {
+            let (enabled, checked) = theme_item_state(id, &active, follow, sys_dark, false);
+            let chk = new_check(app, &format!("theme.{}", id), &t(key), enabled, checked, None)?;
             checks.insert(format!("theme.{}", id), chk.clone());
             builder = builder.item(&chk);
         }
@@ -1134,33 +1344,9 @@ impl AppMenuManager {
         builder = builder.separator();
         let dark_header = new_item(app, "theme.header.dark", &t("menu.theme.darkThemes"), false, None)?;
         builder = builder.item(&dark_header);
-        let dark_themes = [
-            ("dark", "menu.theme.cadmiumDark"),
-            ("ayu-dark", "menu.theme.ayuDark"),
-            ("ayu-mirage", "menu.theme.ayuMirage"),
-            ("catppuccin-mocha", "menu.theme.catppuccinMocha"),
-            ("cyberdream", "menu.theme.cyberdream"),
-            ("dracula", "menu.theme.dracula"),
-            ("everforest-dark", "menu.theme.everforestDark"),
-            ("gruvbox-dark", "menu.theme.gruvboxDark"),
-            ("horizon-dark", "menu.theme.horizonDark"),
-            ("kanagawa", "menu.theme.kanagawa"),
-            ("material-dark", "menu.theme.materialDark"),
-            ("monokai-pro", "menu.theme.monokaiPro"),
-            ("nightfox", "menu.theme.nightfox"),
-            ("nord", "menu.theme.nord"),
-            ("one-dark", "menu.theme.oneDark"),
-            ("oxocarbon-dark", "menu.theme.oxocarbonDark"),
-            ("palenight", "menu.theme.palenight"),
-            ("rose-pine", "menu.theme.rosePine"),
-            ("rose-pine-moon", "menu.theme.rosePineMoon"),
-            ("solarized-dark", "menu.theme.solarizedDark"),
-            ("synthwave-84", "menu.theme.synthwave84"),
-            ("tokyo-night", "menu.theme.tokyoNight"),
-            ("tokyo-night-storm", "menu.theme.tokyoNightStorm"),
-        ];
-        for (id, key) in dark_themes {
-            let chk = new_check(app, &format!("theme.{}", id), &t(key), !follow, !follow && current == id, None)?;
+        for &(id, key) in DARK_THEMES {
+            let (enabled, checked) = theme_item_state(id, &active, follow, sys_dark, true);
+            let chk = new_check(app, &format!("theme.{}", id), &t(key), enabled, checked, None)?;
             checks.insert(format!("theme.{}", id), chk.clone());
             builder = builder.item(&chk);
         }
@@ -1225,6 +1411,319 @@ impl AppMenuManager {
         SubmenuBuilder::new(app, t("menu.help.help"))
             .item(&about)
             .build()
+    }
+
+    fn build_macos_app_submenu_template(&self) -> MenuTemplateItem {
+        let kb = &self.keybindings;
+        tpl_submenu(
+            "mt.app",
+            t("menu.marktext.title"),
+            true,
+            vec![
+                tpl_item("help.about", t("menu.marktext.about"), true, None),
+                tpl_item("file.preferences", t("menu.marktext.preferences"), true, kb.get_accelerator("file.preferences")),
+                tpl_separator(),
+                tpl_submenu("mt.services", t("menu.marktext.services"), true, Vec::new()),
+                tpl_separator(),
+                tpl_item("mt.hide", t("menu.marktext.hide"), true, kb.get_accelerator("mt.hide")),
+                tpl_item("mt.hide-others", t("menu.marktext.hideOthers"), true, kb.get_accelerator("mt.hide-others")),
+                tpl_item("mt.show-all", t("menu.marktext.showAll"), true, None),
+                tpl_separator(),
+                tpl_item("file.quit", t("menu.marktext.quit"), true, kb.get_accelerator("file.quit")),
+            ],
+        )
+    }
+
+    fn build_file_submenu_template(&self, flags: &PreservedMenuFlags) -> MenuTemplateItem {
+        let kb = &self.keybindings;
+        let auto_save = self.preferences.get_bool("autoSave", false);
+        let docs = self.recent_docs.read();
+        let mut recent_items = Vec::new();
+        for doc in docs.iter().take(12) {
+            recent_items.push(tpl_item(
+                &format!("recent.open:{}", doc.pathname),
+                doc.pathname.clone(),
+                true,
+                None,
+            ));
+        }
+        if docs.len() > 12 {
+            recent_items.push(tpl_item(
+                "file.open-recent-more",
+                t("menu.file.openRecentMore"),
+                true,
+                None,
+            ));
+        }
+        if !docs.is_empty() {
+            recent_items.push(tpl_separator());
+        }
+        recent_items.push(tpl_item(
+            "file.clear-recent",
+            t("menu.file.clearRecentlyUsed"),
+            true,
+            None,
+        ));
+
+        let mut export_items = vec![
+            tpl_item("file.export-html", t("menu.file.exportHtml"), true, None),
+            tpl_item(
+                "file.export-file.pdf",
+                t("menu.file.exportPdf"),
+                true,
+                kb.get_accelerator("file.export-file.pdf"),
+            ),
+        ];
+        if self.preferences.get_bool("showPandocConvert", false) {
+            let pandoc_items = PANDOC_EXPORT_FORMATS
+                .iter()
+                .map(|fmt| {
+                    tpl_item(
+                        &format!("file.export-pandoc.{}", fmt.id),
+                        fmt.label.to_string(),
+                        true,
+                        None,
+                    )
+                })
+                .collect();
+            export_items.push(tpl_submenu(
+                "convertToMenuItem",
+                t("menu.file.convertWithPandoc"),
+                effective_enabled(flags, "convertToMenuItem", true),
+                pandoc_items,
+            ));
+        }
+
+        tpl_submenu(
+            "file",
+            t("menu.file.file"),
+            true,
+            vec![
+                tpl_item("file.new-tab", t("menu.file.newTab"), true, kb.get_accelerator("file.new-tab")),
+                tpl_item("file.new-window", t("menu.file.newWindow"), true, kb.get_accelerator("file.new-window")),
+                tpl_separator(),
+                tpl_item("file.open-file", t("menu.file.openFile"), true, kb.get_accelerator("file.open-file")),
+                tpl_item("file.open-folder", t("menu.file.openFolder"), true, kb.get_accelerator("file.open-folder")),
+                tpl_submenu("file.open-recent", t("menu.file.openRecent"), true, recent_items),
+                tpl_separator(),
+                tpl_item("file.save", t("menu.file.save"), effective_enabled(flags, "saveMenuItem", true), kb.get_accelerator("file.save")),
+                tpl_item("file.save-as", t("menu.file.saveAs"), effective_enabled(flags, "saveAsMenuItem", true), kb.get_accelerator("file.save-as")),
+                tpl_check("file.auto-save", t("menu.file.autoSave"), true, auto_save, None),
+                tpl_separator(),
+                tpl_item("file.move-file", t("menu.file.moveTo"), effective_enabled(flags, "moveToMenuItem", true), kb.get_accelerator("file.move-file")),
+                tpl_item("file.rename-file", t("menu.file.rename"), effective_enabled(flags, "file.rename-file", true), kb.get_accelerator("file.rename-file")),
+                tpl_separator(),
+                tpl_submenu("file.export", t("menu.file.export"), true, export_items),
+                tpl_item("file.import", t("menu.file.import"), effective_enabled(flags, "importMenuItem", true), None),
+                tpl_item("file.print", t("menu.file.print"), true, kb.get_accelerator("file.print")),
+                tpl_separator(),
+                tpl_item("file.preferences", t("menu.file.preferences"), true, kb.get_accelerator("file.preferences")),
+                tpl_separator(),
+                tpl_item("file.close-tab", t("menu.file.closeTab"), true, kb.get_accelerator("file.close-tab")),
+                tpl_item("file.close-window", t("menu.file.closeWindow"), true, kb.get_accelerator("file.close-window")),
+                tpl_item("file.quit", t("menu.file.quit"), true, kb.get_accelerator("file.quit")),
+            ],
+        )
+    }
+
+    fn build_edit_submenu_template(&self, flags: &PreservedMenuFlags) -> MenuTemplateItem {
+        let kb = &self.keybindings;
+        let line_ending_items = vec![
+            tpl_check("edit.line-ending.crlf", t("menu.edit.lineEndingCrlf"), true, flags.line_ending == "crlf", None),
+            tpl_check("edit.line-ending.lf", t("menu.edit.lineEndingLf"), true, flags.line_ending != "crlf", None),
+        ];
+        tpl_submenu(
+            "edit",
+            t("menu.edit.edit"),
+            true,
+            vec![
+                tpl_item("edit.undo", t("menu.edit.undo"), effective_enabled(flags, "undoMenuItem", true), kb.get_accelerator("edit.undo")),
+                tpl_item("edit.redo", t("menu.edit.redo"), effective_enabled(flags, "redoMenuItem", true), kb.get_accelerator("edit.redo")),
+                tpl_separator(),
+                tpl_item("edit.cut", t("menu.edit.cut"), effective_enabled(flags, "cutMenuItem", true), kb.get_accelerator("edit.cut")),
+                tpl_item("edit.copy", t("menu.edit.copy"), true, kb.get_accelerator("edit.copy")),
+                tpl_item("edit.paste", t("menu.edit.paste"), effective_enabled(flags, "pasteMenuItem", true), kb.get_accelerator("edit.paste")),
+                tpl_separator(),
+                tpl_item("edit.copy-as-rich", t("menu.edit.copyAsRich"), true, kb.get_accelerator("edit.copy-as-rich")),
+                tpl_item("edit.copy-as-html", t("menu.edit.copyAsHtml"), true, kb.get_accelerator("edit.copy-as-html")),
+                tpl_item("edit.paste-as-plaintext", t("menu.edit.pasteAsPlainText"), effective_enabled(flags, "pasteAsPlainTextMenuItem", true), kb.get_accelerator("edit.paste-as-plaintext")),
+                tpl_separator(),
+                tpl_item("edit.select-all", t("menu.edit.selectAll"), true, kb.get_accelerator("edit.select-all")),
+                tpl_separator(),
+                tpl_item("edit.duplicate", t("menu.edit.duplicate"), effective_enabled(flags, "duplicateMenuItem", true), kb.get_accelerator("edit.duplicate")),
+                tpl_item("edit.create-paragraph", t("menu.edit.createParagraph"), effective_enabled(flags, "createParagraphMenuItem", true), kb.get_accelerator("edit.create-paragraph")),
+                tpl_item("edit.delete-paragraph", t("menu.edit.deleteParagraph"), effective_enabled(flags, "deleteParagraphMenuItem", true), kb.get_accelerator("edit.delete-paragraph")),
+                tpl_separator(),
+                tpl_item("edit.find", t("menu.edit.find"), true, kb.get_accelerator("edit.find")),
+                tpl_item("edit.find-next", t("menu.edit.findNext"), true, kb.get_accelerator("edit.find-next")),
+                tpl_item("edit.find-previous", t("menu.edit.findPrevious"), true, kb.get_accelerator("edit.find-previous")),
+                tpl_item("edit.replace", t("menu.edit.replace"), effective_enabled(flags, "replaceMenuItem", true), kb.get_accelerator("edit.replace")),
+                tpl_separator(),
+                tpl_item("edit.find-in-folder", t("menu.edit.findInFolder"), true, kb.get_accelerator("edit.find-in-folder")),
+                tpl_separator(),
+                tpl_item("edit.screenshot", t("menu.edit.screenshot"), effective_enabled(flags, "screenshotMenuItem", true), kb.get_accelerator("edit.screenshot")),
+                tpl_separator(),
+                tpl_submenu(
+                    "lineEndingMenuItem",
+                    t("menu.edit.lineEnding"),
+                    effective_enabled(flags, "lineEndingMenuItem", true),
+                    line_ending_items,
+                ),
+            ],
+        )
+    }
+
+    fn build_paragraph_submenu_template(&self, flags: &PreservedMenuFlags) -> MenuTemplateItem {
+        let kb = &self.keybindings;
+        let show_github_alerts = self.preferences.get_bool("githubAlerts", false);
+        let show_tex_math = self.preferences.get_bool("texMathDollars", true);
+        let mut items = Vec::new();
+        for &(_, cmd_id, i18n_key, kind) in PARA_HEADING_ITEMS {
+            items.push(tpl_check(cmd_id, t(i18n_key), true, flags.current_paragraph == kind, kb.get_accelerator(cmd_id)));
+        }
+        items.push(tpl_separator());
+        items.push(tpl_item("paragraph.upgrade-heading", t("menu.paragraph.promoteHeading"), true, kb.get_accelerator("paragraph.upgrade-heading")));
+        items.push(tpl_item("paragraph.degrade-heading", t("menu.paragraph.demoteHeading"), true, kb.get_accelerator("paragraph.degrade-heading")));
+        items.push(tpl_separator());
+        for &(_, cmd_id, i18n_key, kind) in PARA_BLOCK_ITEMS {
+            let visible = match cmd_id {
+                "paragraph.github-alerts" => show_github_alerts,
+                "paragraph.math-formula" => show_tex_math,
+                _ => true,
+            };
+            if !visible {
+                continue;
+            }
+            items.push(tpl_check(cmd_id, t(i18n_key), true, flags.current_paragraph == kind, kb.get_accelerator(cmd_id)));
+        }
+        items.push(tpl_separator());
+        for &(_, cmd_id, i18n_key, kind) in PARA_LIST_ITEMS {
+            items.push(tpl_check(cmd_id, t(i18n_key), true, flags.current_paragraph == kind, kb.get_accelerator(cmd_id)));
+        }
+        items.push(tpl_separator());
+        items.push(tpl_item("paragraph.loose-list-item", t("menu.paragraph.looseListItem"), true, kb.get_accelerator("paragraph.loose-list-item")));
+        items.push(tpl_separator());
+        for &(_, cmd_id, i18n_key, kind) in PARA_TRAILING_ITEMS {
+            items.push(tpl_check(cmd_id, t(i18n_key), true, flags.current_paragraph == kind, kb.get_accelerator(cmd_id)));
+        }
+        tpl_submenu(
+            "paragraphMenu",
+            t("menu.paragraph.paragraph"),
+            effective_enabled(flags, "paragraphMenu", true),
+            items,
+        )
+    }
+
+    fn build_format_submenu_template(&self, flags: &PreservedMenuFlags) -> MenuTemplateItem {
+        let kb = &self.keybindings;
+        let show_tex_math = self.preferences.get_bool("texMathDollars", true);
+        let fmt_enabled = !flags.format_disabled;
+        let mut items = Vec::new();
+        for &(_, cmd_id, i18n_key, fmt_key) in FORMAT_STYLE_ITEMS {
+            let checked = flags.current_formats.get(fmt_key).copied().unwrap_or(false);
+            items.push(tpl_check(cmd_id, t(i18n_key), fmt_enabled, checked, kb.get_accelerator(cmd_id)));
+        }
+        items.push(tpl_separator());
+        for &(_, cmd_id, i18n_key, fmt_key) in FORMAT_INLINE_ITEMS {
+            if cmd_id == "format.inline-math" && !show_tex_math {
+                continue;
+            }
+            let checked = flags.current_formats.get(fmt_key).copied().unwrap_or(false);
+            items.push(tpl_check(cmd_id, t(i18n_key), fmt_enabled, checked, kb.get_accelerator(cmd_id)));
+        }
+        items.push(tpl_separator());
+        for &(_, cmd_id, i18n_key, fmt_key) in FORMAT_EXTRA_ITEMS {
+            if cmd_id == "format.hyperlink" {
+                items.push(tpl_separator());
+            }
+            let checked = flags.current_formats.get(fmt_key).copied().unwrap_or(false);
+            items.push(tpl_check(cmd_id, t(i18n_key), fmt_enabled, checked, kb.get_accelerator(cmd_id)));
+        }
+        items.push(tpl_separator());
+        items.push(tpl_item("format.clear-format", t("menu.format.clearFormat"), fmt_enabled, kb.get_accelerator("format.clear-format")));
+        tpl_submenu(
+            "formatMenu",
+            t("menu.format.format"),
+            effective_enabled(flags, "formatMenu", true),
+            items,
+        )
+    }
+
+    fn build_window_submenu_template(&self, flags: &PreservedMenuFlags) -> MenuTemplateItem {
+        let kb = &self.keybindings;
+        tpl_submenu(
+            "window",
+            t("menu.window.title"),
+            true,
+            vec![
+                tpl_item("window.minimize", t("menu.window.minimize"), true, kb.get_accelerator("window.minimize")),
+                tpl_check("window.toggle-always-on-top", t("menu.window.alwaysOnTop"), true, flags.always_on_top, kb.get_accelerator("window.toggle-always-on-top")),
+                tpl_separator(),
+                tpl_item("window.zoomIn", t("menu.window.zoomIn"), true, kb.get_accelerator("window.zoomIn")),
+                tpl_item("window.zoomOut", t("menu.window.zoomOut"), true, kb.get_accelerator("window.zoomOut")),
+                tpl_separator(),
+                tpl_item("window.toggle-full-screen", t("menu.window.fullScreen"), true, kb.get_accelerator("window.toggle-full-screen")),
+                tpl_item("window.bring-all-to-front", t("menu.window.bringAllToFront"), true, None),
+            ],
+        )
+    }
+
+    fn build_theme_submenu_template(&self) -> MenuTemplateItem {
+        let follow = self.preferences.get_bool("followSystemTheme", false);
+        let sys_dark = crate::preferences::should_use_dark_colors();
+        let active = self.resolve_active_theme(follow, sys_dark);
+        let mut items = Vec::new();
+        if follow {
+            items.push(tpl_header("theme.follow-disabled", t("menu.theme.followThemDisabled")));
+            items.push(tpl_separator());
+        }
+        items.push(tpl_header("theme.header.light", t("menu.theme.lightThemes")));
+        for &(id, key) in LIGHT_THEMES {
+            let (enabled, checked) = theme_item_state(id, &active, follow, sys_dark, false);
+            items.push(tpl_check(&format!("theme.{}", id), t(key), enabled, checked, None));
+        }
+        items.push(tpl_separator());
+        items.push(tpl_header("theme.header.dark", t("menu.theme.darkThemes")));
+        for &(id, key) in DARK_THEMES {
+            let (enabled, checked) = theme_item_state(id, &active, follow, sys_dark, true);
+            items.push(tpl_check(&format!("theme.{}", id), t(key), enabled, checked, None));
+        }
+        tpl_submenu("theme", t("menu.theme.theme"), true, items)
+    }
+
+    fn build_view_submenu_template(&self, flags: &PreservedMenuFlags) -> MenuTemplateItem {
+        let kb = &self.keybindings;
+        tpl_submenu(
+            "view",
+            t("menu.view.view"),
+            true,
+            vec![
+                tpl_item("view.command-palette", t("menu.view.commandPalette"), true, kb.get_accelerator("view.command-palette")),
+                tpl_separator(),
+                tpl_check("view.read-only-mode", t("menu.view.readOnlyMode"), true, flags.reading_mode, kb.get_accelerator("view.read-only-mode")),
+                tpl_check("view.source-code-mode", t("menu.view.sourceCodeMode"), effective_enabled(flags, "sourceCodeModeMenuItem", true), flags.source_code_mode, kb.get_accelerator("view.source-code-mode")),
+                tpl_check("view.typewriter-mode", t("menu.view.typewriterMode"), effective_enabled(flags, "typewriterModeMenuItem", !flags.source_code_mode), flags.typewriter, kb.get_accelerator("view.typewriter-mode")),
+                tpl_check("view.focus-mode", t("menu.view.focusMode"), effective_enabled(flags, "focusModeMenuItem", !flags.source_code_mode), flags.focus, kb.get_accelerator("view.focus-mode")),
+                tpl_separator(),
+                tpl_check("view.toggle-sidebar", t("menu.view.toggleSidebar"), true, flags.sidebar, kb.get_accelerator("view.toggle-sidebar")),
+                tpl_check("view.toggle-toc", t("menu.view.toggleTableOfContents"), true, flags.toc, kb.get_accelerator("view.toggle-toc")),
+                tpl_check("view.toggle-tabbar", t("menu.view.toggleTabbar"), true, flags.tab_bar, kb.get_accelerator("view.toggle-tabbar")),
+                tpl_separator(),
+                tpl_item("view.reload-images", t("menu.view.reloadImages"), true, kb.get_accelerator("view.reload-images")),
+                tpl_separator(),
+                tpl_item("view.toggle-dev-tools", t("menu.view.showDeveloperTools"), true, kb.get_accelerator("view.toggle-dev-tools")),
+                tpl_item("view.dev-reload", t("menu.view.reloadWindow"), true, kb.get_accelerator("view.dev-reload")),
+            ],
+        )
+    }
+
+    fn build_help_submenu_template(&self) -> MenuTemplateItem {
+        tpl_submenu(
+            "help",
+            t("menu.help.help"),
+            true,
+            vec![tpl_item("help.about", t("menu.help.about"), true, None)],
+        )
     }
 }
 
@@ -1377,4 +1876,145 @@ fn build_dynamic_submenu(
         }
     }
     Ok(sub)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_manager(dir: &str) -> AppMenuManager {
+        AppMenuManager::new(
+            Arc::new(PreferencesStore::new(dir)),
+            Arc::new(KeybindingsManager::new(dir, false)),
+            Arc::new(RecentDocumentsStore::new(dir)),
+        )
+    }
+
+    fn find_item<'a>(items: &'a [MenuTemplateItem], id: &str) -> Option<&'a MenuTemplateItem> {
+        for item in items {
+            if item.id.as_deref() == Some(id) {
+                return Some(item);
+            }
+            if let Some(sub) = &item.submenu {
+                if let Some(found) = find_item(sub, id) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+
+    fn collect_labels(items: &[MenuTemplateItem], out: &mut Vec<String>) {
+        for item in items {
+            if let Some(label) = &item.label {
+                out.push(label.clone());
+            }
+            if let Some(sub) = &item.submenu {
+                collect_labels(sub, out);
+            }
+        }
+    }
+
+    #[test]
+    fn template_emits_editor_menus_resolves_keys_and_preserves_deferred_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let mgr = make_manager(&temp.path().to_string_lossy());
+        mgr.windows.lock().unwrap().insert(
+            "editor-1".into(),
+            WindowMenuState::empty(PreservedMenuFlags::new(false, false, false)),
+        );
+        mgr.windows.lock().unwrap().insert(
+            "settings-1".into(),
+            WindowMenuState::empty(PreservedMenuFlags::new(true, false, false)),
+        );
+
+        let initial = mgr.get_application_menu_template("editor-1");
+        let expected_top = if cfg!(target_os = "macos") { 9 } else { 8 };
+        assert_eq!(initial.len(), expected_top);
+        assert_eq!(mgr.get_application_menu_template("settings-1").len(), 5);
+
+        let mut labels = Vec::new();
+        collect_labels(&initial, &mut labels);
+        for label in labels {
+            assert!(
+                !label.starts_with("menu.") && !label.starts_with("readingMode."),
+                "unresolved i18n key in menu template: {label}"
+            );
+        }
+
+        let copy_rich = find_item(&initial, "edit.copy-as-rich").unwrap();
+        assert_eq!(copy_rich.label.as_deref(), Some("Copy As Rich Text"));
+        let read_only = find_item(&initial, "view.read-only-mode").unwrap();
+        assert_eq!(read_only.label.as_deref(), Some("Reading Mode"));
+        assert_eq!(find_item(&initial, "theme.header.light").unwrap().header, Some(true));
+        assert_eq!(find_item(&initial, "theme.header.dark").unwrap().header, Some(true));
+        assert_eq!(find_item(&initial, "theme.header.light").unwrap().enabled, Some(false));
+
+        // Update live state while state.menu is None (custom titlebar mode).
+        mgr.update_view_layout(
+            "editor-1",
+            &serde_json::json!({
+                "showSideBar": true,
+                "showTabBar": true,
+                "showToc": true,
+                "typewriter": true,
+                "focus": true,
+                "sourceCode": true
+            }),
+        );
+        mgr.update_paragraph_menu(
+            "editor-1",
+            &SelectionFormatState {
+                affiliation: serde_json::json!({ "type": "atx-heading2" }),
+                ..Default::default()
+            },
+        );
+        mgr.update_format_menu(
+            "editor-1",
+            false,
+            &SelectionFormatState {
+                formats: Some(HashMap::from([("strong".into(), true)])),
+                ..Default::default()
+            },
+        );
+        mgr.update_reading_mode("editor-1", true, true);
+
+        let updated = mgr.get_application_menu_template("editor-1");
+        assert_eq!(find_item(&updated, "view.toggle-sidebar").unwrap().checked, Some(true));
+        assert_eq!(find_item(&updated, "view.toggle-tabbar").unwrap().checked, Some(true));
+        assert_eq!(find_item(&updated, "view.toggle-toc").unwrap().checked, Some(true));
+        assert_eq!(find_item(&updated, "view.source-code-mode").unwrap().checked, Some(true));
+        assert_eq!(find_item(&updated, "view.source-code-mode").unwrap().enabled, Some(false));
+        assert_eq!(find_item(&updated, "view.typewriter-mode").unwrap().enabled, Some(false));
+        assert_eq!(find_item(&updated, "view.focus-mode").unwrap().enabled, Some(false));
+        assert_eq!(find_item(&updated, "view.read-only-mode").unwrap().checked, Some(true));
+        assert_eq!(find_item(&updated, "file.save").unwrap().enabled, Some(false));
+        assert_eq!(find_item(&updated, "edit.undo").unwrap().enabled, Some(false));
+        assert_eq!(find_item(&updated, "paragraphMenu").unwrap().enabled, Some(false));
+        assert_eq!(find_item(&updated, "formatMenu").unwrap().enabled, Some(false));
+        assert_eq!(find_item(&updated, "paragraph.heading-2").unwrap().checked, Some(true));
+        assert_eq!(find_item(&updated, "format.strong").unwrap().checked, Some(true));
+
+        // Exiting reading mode preserves source_code_mode disabling typewriter/focus.
+        mgr.update_reading_mode("editor-1", false, true);
+        let exited = mgr.get_application_menu_template("editor-1");
+        assert_eq!(find_item(&exited, "file.save").unwrap().enabled, Some(true));
+        assert_eq!(find_item(&exited, "view.source-code-mode").unwrap().enabled, Some(true));
+        assert_eq!(find_item(&exited, "view.typewriter-mode").unwrap().enabled, Some(false));
+        assert_eq!(find_item(&exited, "view.focus-mode").unwrap().enabled, Some(false));
+    }
+
+    #[test]
+    fn theme_item_state_allows_matching_polarity_when_following_system() {
+        assert_eq!(theme_item_state("light", "light", false, false, false), (true, true));
+        assert_eq!(theme_item_state("dark", "light", false, false, true), (true, false));
+
+        assert_eq!(theme_item_state("light", "ayu-light", true, false, false), (true, false));
+        assert_eq!(theme_item_state("ayu-light", "ayu-light", true, false, false), (true, true));
+        assert_eq!(theme_item_state("dark", "ayu-light", true, false, true), (false, false));
+
+        assert_eq!(theme_item_state("light", "dracula", true, true, false), (false, false));
+        assert_eq!(theme_item_state("dracula", "dracula", true, true, true), (true, true));
+        assert_eq!(theme_item_state("dark", "dracula", true, true, true), (true, false));
+    }
 }

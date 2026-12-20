@@ -558,13 +558,17 @@ onBeforeUnmount(() => {
 }
 .source-code .CodeMirror {
   height: auto;
-  margin: 50px auto;
+  margin: 40px auto;
   max-width: var(--editorAreaWidth);
   background: transparent;
 }
 .source-code .CodeMirror-gutters {
   border-right: none;
   background-color: transparent;
+}
+.source-code .CodeMirror-cursor {
+  border-left-width: 2px;
+  border-left-color: var(--themeColor);
 }
 .source-code .CodeMirror-activeline-background,
 .source-code .CodeMirror-activeline-gutter {

@@ -10,6 +10,8 @@ export interface MenuTemplateItem {
   enabled?: boolean
   visible?: boolean
   checked?: boolean
+  // Non-interactive section label rendered in muted text inside the floating menu.
+  header?: boolean
   role?: string
   click?: string
   submenu?: MenuTemplateItem[]

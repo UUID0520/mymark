@@ -264,16 +264,17 @@ const handleClick = (data: { slug?: unknown }): void => {
   padding: 24px 12px;
   font-size: 13px;
   text-align: center;
-  color: var(--sideBarColor);
+  color: var(--editorColor50);
 }
 
 .side-bar-toc .el-tree-node {
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .side-bar-toc .el-tree {
   background: transparent;
   color: var(--sideBarColor);
+  padding: 4px 8px 12px;
   flex: 1;
   min-height: 0;
   scrollbar-width: none;

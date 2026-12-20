@@ -1,6 +1,13 @@
 import { ENCODING_NAME_MAP } from 'common/encoding'
 import { t } from '../../i18n'
+import { EDITOR_WIDTH_PRESETS } from '../../util/editorWidth'
 import type { PrefSelectOption } from '../common/types'
+
+export const getEditorWidthOptions = (): PrefSelectOption<string>[] =>
+  EDITOR_WIDTH_PRESETS.map((preset) => ({
+    label: t(preset.labelKey),
+    value: preset.value
+  }))
 
 export const getTabSizeOptions = (): PrefSelectOption<number | 'tab'>[] => [
   {

@@ -67,25 +67,18 @@
       >
         <button
           v-if="showCustomTitleBar"
+          ref="menuButtonRef"
           type="button"
           class="plain-button frameless-titlebar-menu title-no-drag"
+          :class="{ 'is-open': appMenuOpen }"
           data-tauri-no-drag
           aria-haspopup="menu"
+          :aria-expanded="appMenuOpen"
           :aria-label="t('titleBar.applicationMenu')"
           @click.stop="handleMenuClick"
         >
           <span class="text-center-vertical">&#9776;</span>
         </button>
-        <document-statistics
-          v-if="wordCount"
-          :pathname="pathname"
-          :word-count="wordCount"
-          :selection-word-count="selectionWordCount"
-          :is-saved="isSaved"
-          :read-only="!!currentFile?.readOnly"
-          :mode-changing="!!currentFile?.modeChanging"
-          @toggle-reading="setReadingMode"
-        />
       </div>
       <div
         v-if="titleBarStyle === 'custom' && !isFullScreen && !isOsx"
@@ -169,15 +162,25 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import { minimizePath, restorePath, maximizePath, closePath } from '../../assets/window-controls.js'
 import { PATH_SEPARATOR } from '../../config'
-import { bootInfo, isOsx as isOsxPlatform, onEvent, windowControl } from '@/platform'
+import {
+  bootInfo,
+  executeCommand,
+  getApplicationMenuTemplate,
+  isOsx as isOsxPlatform,
+  onEvent,
+  windowControl
+} from '@/platform'
+import {
+  closeWebMenu,
+  isWebMenuOpenFor,
+  openWebMenu
+} from '@/components/webMenu/menuStore'
 import { pathBreadcrumb } from './pathBreadcrumb'
 import { buildWindowTitle } from './windowTitle'
 import { useEditorStore } from '@/store/editor'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight } from '@element-plus/icons-vue'
 import IconTooltip from '@/components/iconTooltip/index.vue'
-import DocumentStatistics from './documentStatistics.vue'
-import type { FileWordCount } from '@shared/types/files'
 
 interface ProjectInfo {
   name?: string
@@ -188,8 +191,6 @@ const props = defineProps<{
   filename?: string
   pathname?: string
   active?: boolean
-  wordCount?: FileWordCount | null
-  selectionWordCount?: FileWordCount | null
   platform?: string
   isSaved?: boolean
 }>()
@@ -197,10 +198,6 @@ const props = defineProps<{
 const preferencesStore = usePreferencesStore()
 const layoutStore = useLayoutStore()
 const editorStore = useEditorStore()
-const { currentFile } = storeToRefs(editorStore)
-const setReadingMode = (readOnly: boolean): void => {
-  if (currentFile.value) void editorStore.SET_READ_ONLY(currentFile.value.id, readOnly)
-}
 const { t } = useI18n()
 
 const isOsx = isOsxPlatform
@@ -285,8 +282,41 @@ const handleMinimizeClick = () => {
   windowControl.minimize()
 }
 
-const handleMenuClick = () => {
-  windowControl.popupApplicationMenu({ x: 23, y: 20 })
+const APP_MENU_SOURCE = 'app-menu'
+const menuButtonRef = ref<HTMLButtonElement | null>(null)
+const appMenuOpen = computed(() => isWebMenuOpenFor(APP_MENU_SOURCE))
+let appMenuRequestId = 0
+
+const handleMenuClick = async () => {
+  if (isWebMenuOpenFor(APP_MENU_SOURCE)) {
+    appMenuRequestId += 1
+    closeWebMenu()
+    return
+  }
+  const button = menuButtonRef.value
+  if (!button) return
+  const rect = button.getBoundingClientRect()
+  const requestId = ++appMenuRequestId
+  try {
+    const template = await getApplicationMenuTemplate()
+    if (requestId !== appMenuRequestId || !menuButtonRef.value || template.length === 0) {
+      return
+    }
+    openWebMenu(
+      template,
+      { x: Math.max(8, rect.left), y: rect.bottom + 6 },
+      {
+        sourceKey: APP_MENU_SOURCE,
+        anchorEl: menuButtonRef.value,
+        minWidth: 180,
+        onSelect: (item) => {
+          if (item.id) void executeCommand(item.id)
+        }
+      }
+    )
+  } catch (err) {
+    console.error('Failed to load application menu template:', err)
+  }
 }
 
 const rename = () => {
@@ -314,6 +344,10 @@ const offEnterFullScreen = onEvent('mt::window-enter-full-screen', onEnterFullSc
 const offLeaveFullScreen = onEvent('mt::window-leave-full-screen', onLeaveFullScreen)
 
 onBeforeUnmount(() => {
+  appMenuRequestId += 1
+  if (isWebMenuOpenFor(APP_MENU_SOURCE)) {
+    closeWebMenu()
+  }
   offMaximize()
   offUnmaximize()
   offEnterFullScreen()
@@ -466,7 +500,16 @@ div.title > span > .path > bdi > span {
   width: 24px;
   height: 24px;
   flex: none;
+  border-radius: 6px;
   color: var(--sideBarColor);
+  transition:
+    background-color 0.2s ease-in-out,
+    color 0.2s ease-in-out;
+}
+.frameless-titlebar-menu:hover,
+.frameless-titlebar-menu.is-open {
+  background: var(--sideBarBgColor);
+  color: var(--sideBarTitleColor);
 }
 .frameless-titlebar-close:hover {
   background-color: rgb(228, 79, 79);

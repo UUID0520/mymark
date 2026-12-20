@@ -33,6 +33,7 @@ export const useLayoutStore = defineStore('layout', () => {
   let changed: (() => void) | undefined
   const showToc = outlineVisible
   const rightColumn = ref(defaultLayout.sidebar.activeView)
+  const sidebarTab = ref<'files' | 'outline'>('outline')
   const showSideBar = ref(defaultLayout.sidebar.visible)
   const showTabBar = ref(defaultLayout.tabBar.visible)
   const sideBarWidth = ref(defaultLayout.sidebar.preferredWidthPx)
@@ -50,11 +51,18 @@ export const useLayoutStore = defineStore('layout', () => {
     return showSideBar.value ? Math.min(Number(sideBarWidth.value), sideBarMaximumWidth.value) : 0
   })
 
+  function SET_SIDEBAR_TAB(tab: 'files' | 'outline'): void {
+    sidebarTab.value = tab
+    rightColumn.value = 'files'
+  }
+
   function SET_LAYOUT(
     layout: LayoutPartial
   ): void {
-    if (layout.rightColumn !== undefined)
+    if (layout.rightColumn !== undefined) {
       rightColumn.value = layout.rightColumn === 'search' ? 'search' : 'files'
+      sidebarTab.value = 'files'
+    }
     if (layout.showSideBar !== undefined) showSideBar.value = !!layout.showSideBar
     if (layout.showTabBar !== undefined) showTabBar.value = !!layout.showTabBar
     if (layout.sideBarWidth !== undefined)
@@ -65,6 +73,19 @@ export const useLayoutStore = defineStore('layout', () => {
     if (entryName === 'showToc') outlineVisible.value = !outlineVisible.value
     else if (entryName === 'showSideBar') showSideBar.value = !showSideBar.value
     else showTabBar.value = !showTabBar.value
+  }
+
+  function toggleOutlineInSidebar(): void {
+    const outlineActive = showSideBar.value && rightColumn.value === 'files' && sidebarTab.value === 'outline'
+    if (outlineActive) {
+      showSideBar.value = false
+      outlineVisible.value = false
+    } else {
+      rightColumn.value = 'files'
+      sidebarTab.value = 'outline'
+      showSideBar.value = true
+      outlineVisible.value = true
+    }
   }
 
   function SET_SIDE_BAR_WIDTH(
@@ -89,21 +110,21 @@ export const useLayoutStore = defineStore('layout', () => {
     })
 
     onEvent('mt::toggle-view-layout-entry', (_e, entryName) => {
-      TOGGLE_LAYOUT_ENTRY(entryName as 'showSideBar' | 'showTabBar' | 'showToc')
+      const name = entryName as 'showSideBar' | 'showTabBar' | 'showToc'
+      if (name === 'showToc') toggleOutlineInSidebar()
+      else TOGGLE_LAYOUT_ENTRY(name)
       DISPATCH_LAYOUT_MENU_ITEMS()
     })
 
     bus.on('view:toggle-layout-entry', (entryName: unknown) => {
       const name = entryName as 'showSideBar' | 'showTabBar' | 'showToc'
-      TOGGLE_LAYOUT_ENTRY(name)
+      if (name === 'showToc') toggleOutlineInSidebar()
+      else TOGGLE_LAYOUT_ENTRY(name)
       const { windowId } = window.marktext?.env ?? {}
       sendChannel('mt::view-layout-changed', Number(windowId), {
-        [name]:
-          name === 'showSideBar'
-            ? showSideBar.value
-            : name === 'showToc'
-              ? showToc.value
-              : showTabBar.value
+        showToc: showToc.value,
+        showSideBar: showSideBar.value,
+        showTabBar: showTabBar.value
       })
     })
   }
@@ -218,10 +239,12 @@ export const useLayoutStore = defineStore('layout', () => {
     SET_OPENED_FILES,
     showToc,
     rightColumn,
+    sidebarTab,
     showSideBar,
     showTabBar,
     sideBarWidth,
     effectiveSideBarWidth,
+    SET_SIDEBAR_TAB,
     SET_LAYOUT,
     TOGGLE_LAYOUT_ENTRY,
     SET_SIDE_BAR_WIDTH,

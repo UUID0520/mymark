@@ -5,57 +5,45 @@
     :style="{ width: `${finalSideBarWidth}px` }"
   >
     <div
-      v-if="rightColumn === 'files'"
-      class="sidebar-header"
+      class="sidebar-tabs"
+      role="tablist"
+      :aria-label="t('sideBar.icons.files')"
       data-tauri-no-drag
     >
-      <span class="sidebar-title">{{ t('sideBar.icons.files') }}</span>
-      <icon-tooltip :content="t('sideBar.icons.search')">
-        <button
-          ref="searchButton"
-          type="button"
-          class="plain-button search-button"
-          :aria-label="t('sideBar.icons.search')"
-          @click="openSearch"
-        >
-          <Search aria-hidden="true" />
-        </button>
-      </icon-tooltip>
+      <button
+        type="button"
+        role="tab"
+        class="plain-button sidebar-tab"
+        :class="{ 'is-active': rightColumn === 'files' && sidebarTab === 'files' }"
+        :aria-selected="rightColumn === 'files' && sidebarTab === 'files'"
+        @click="selectTab('files')"
+      >
+        {{ t('sideBar.icons.files') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="plain-button sidebar-tab"
+        :class="{ 'is-active': rightColumn === 'files' && sidebarTab === 'outline' }"
+        :aria-selected="rightColumn === 'files' && sidebarTab === 'outline'"
+        @click="selectTab('outline')"
+      >
+        {{ t('sideBar.icons.outline') }}
+      </button>
     </div>
     <div class="sidebar-content">
-      <tree
-        v-if="rightColumn === 'files'"
-        :tabs="tabs"
-      />
       <side-bar-search
-        v-else-if="rightColumn === 'search'"
+        v-if="rightColumn === 'search'"
         @back="returnToFiles"
       />
-    </div>
-    <div
-      class="sidebar-footer"
-      data-tauri-no-drag
-    >
-      <icon-tooltip :content="t('sideBar.icons.settings')">
-        <button
-          type="button"
-          class="plain-button settings-button"
-          :aria-label="t('sideBar.icons.settings')"
-          @click="projectStore.OPEN_SETTING_WINDOW()"
-        >
-          <Setting aria-hidden="true" />
-        </button>
-      </icon-tooltip>
-      <icon-tooltip :content="t('menu.file.addFolder')">
-        <button
-          type="button"
-          class="plain-button add-folder-button"
-          :aria-label="t('menu.file.addFolder')"
-          @click="projectStore.ASK_FOR_OPEN_PROJECT()"
-        >
-          <Plus aria-hidden="true" />
-        </button>
-      </icon-tooltip>
+      <toc
+        v-else-if="sidebarTab === 'outline'"
+        :visible="showSideBar && sidebarTab === 'outline'"
+      />
+      <tree
+        v-else
+        :tabs="tabs"
+      />
     </div>
     <div
       ref="dragBar"
@@ -68,27 +56,22 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useLayoutStore } from '@/store/layout'
-import { useProjectStore } from '@/store/project'
 import { useEditorStore } from '@/store/editor'
-
-import { Search, Setting, Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import Tree from './tree.vue'
 import SideBarSearch from './search.vue'
-import IconTooltip from '@/components/iconTooltip/index.vue'
+import Toc from './toc.vue'
 import { storeToRefs } from 'pinia'
 
 const { t } = useI18n()
-const searchButton = ref<HTMLButtonElement | null>(null)
 const layoutStore = useLayoutStore()
-const projectStore = useProjectStore()
 const editorStore = useEditorStore()
 
 const dragBar = ref<HTMLDivElement | null>(null)
 
 const sideBarViewWidth = ref(280)
 
-const { rightColumn, showSideBar, sideBarWidth } = storeToRefs(layoutStore)
+const { rightColumn, sidebarTab, showSideBar, sideBarWidth } = storeToRefs(layoutStore)
 
 const { tabs } = storeToRefs(editorStore)
 
@@ -143,13 +126,12 @@ onMounted(() => {
   })
 })
 
-const openSearch = (): void => {
-  layoutStore.SET_LAYOUT({ rightColumn: 'search' })
+const selectTab = (tab: 'files' | 'outline'): void => {
+  layoutStore.SET_SIDEBAR_TAB(tab)
 }
 
-const returnToFiles = (restoreFocus = true): void => {
-  layoutStore.SET_LAYOUT({ rightColumn: 'files' })
-  if (restoreFocus) nextTick(() => searchButton.value?.focus())
+const returnToFiles = (): void => {
+  layoutStore.SET_SIDEBAR_TAB('files')
 }
 </script>
 
@@ -167,47 +149,51 @@ const returnToFiles = (restoreFocus = true): void => {
   color: var(--sideBarColor);
   user-select: none;
   background: var(--sideBarBgColor);
-  border-right: 1px solid var(--itemBgColor);
+  border-right: 1px solid var(--editorColor10);
 }
 
-.sidebar-header,
-.sidebar-footer {
-  display: flex;
+.sidebar-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   flex-shrink: 0;
-  padding: 4px 8px;
+  height: 40px;
+  padding: 0 12px;
 }
 
-.add-folder-button {
-  margin-left: auto;
-}
-
-.sidebar-title {
-  flex: 1;
-  padding-left: 7px;
-  font-size: 13px;
-}
-
-.sidebar-header button,
-.sidebar-footer button {
-  display: flex;
+.sidebar-tab {
+  position: relative;
+  height: 36px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 4px;
-  color: var(--sideBarIconColor);
+  color: var(--editorColor50);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1;
+  transition: color 0.15s ease;
 }
 
-.sidebar-header button:hover,
-.sidebar-footer button:hover {
-  background: var(--sideBarItemHoverBgColor);
+.sidebar-tab:hover {
+  color: var(--sideBarTitleColor);
 }
 
-.sidebar-header svg,
-.sidebar-footer svg {
-  width: 18px;
-  height: 18px;
+.sidebar-tab.is-active {
+  color: var(--sideBarTitleColor);
+  font-weight: 600;
+}
+
+.sidebar-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 68%;
+  min-width: 52px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--sideBarTitleColor);
+  transform: translateX(-50%);
 }
 
 .sidebar-content {

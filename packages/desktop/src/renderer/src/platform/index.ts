@@ -18,6 +18,8 @@ export {
   onceEvent,
   removeAllListeners,
   executeCommand,
+  getApplicationMenuTemplate,
+  getEditorContextMenuTemplate,
   popupContextMenu,
   type EventSubscription
 } from './ipc'

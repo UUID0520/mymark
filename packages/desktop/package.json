@@ -1,6 +1,6 @@
 {
   "name": "mymark",
-  "version": "0.25.0-dev",
+  "version": "0.0.1-dev",
   "description": "MyMark",
   "type": "module",
   "scripts": {

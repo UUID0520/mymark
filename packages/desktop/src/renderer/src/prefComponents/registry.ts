@@ -111,9 +111,10 @@ export const preferenceDefinitions: Record<string, PreferenceDefinition> = {
     "notes": "preferences.editor.textEditor.codeFontFamilyNotes"
   },
   "editorLineWidth": {
+    "aliases": ["内容宽度", "宽度", "标准", "宽", "更宽", "content width", "editor width"],
     "category": "appearance",
-    "label": "preferences.editor.textEditor.maxWidth",
-    "notes": "preferences.editor.textEditor.maxWidthNotes"
+    "label": "preferences.editor.textEditor.contentWidth",
+    "notes": "preferences.editor.textEditor.contentWidthNotes"
   },
   "codeFontSize": {
     "category": "appearance",

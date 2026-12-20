@@ -1,13 +1,14 @@
 import { toKeyEvent } from 'common/localShortcut/accelerator'
 import { equalKeyEvents, isValidKeyBinding, type KeyEvent } from 'common/localShortcut/keymap'
+import { openWebMenu } from '@/components/webMenu/menuStore'
 import { installAssetHook } from './assets'
 import { fileUtils } from './fs'
 import {
   executeCommand,
+  getEditorContextMenuTemplate,
   invokeChannel,
   onEvent,
   onKeybindingsSaved,
-  popupContextMenu,
   sendChannel
 } from './ipc'
 import { bootInfo, isTauriRuntime, platform } from './runtime'
@@ -211,6 +212,33 @@ interface CodeMirrorDomElement extends Element {
 }
 
 const setupEditorContextMenu = (): void => {
+  let requestSeq = 0
+
+  const openEditorContextMenu = async(
+    params: Record<string, unknown>,
+    x: number,
+    y: number
+  ): Promise<void> => {
+    const requestId = ++requestSeq
+    try {
+      const template = await getEditorContextMenuTemplate(params)
+      if (requestId !== requestSeq || template.length === 0) return
+      openWebMenu(
+        template,
+        { x, y },
+        {
+          sourceKey: 'editor-context-menu',
+          minWidth: 188,
+          onSelect: (item) => {
+            if (item.id) void executeCommand(item.id)
+          }
+        }
+      )
+    } catch (err) {
+      console.error('Failed to load editor context menu template:', err)
+    }
+  }
+
   window.addEventListener('contextmenu', (event: MouseEvent) => {
     if (event.defaultPrevented) return
     const target = event.target instanceof Element ? event.target : null
@@ -230,21 +258,25 @@ const setupEditorContextMenu = (): void => {
         : getWordUnderCursor(event.clientX, event.clientY)
 
       event.preventDefault()
-      void popupContextMenu({
-        isEditable,
-        hasImageContents: false,
-        selectionText,
-        wordUnderCursor,
-        inputFieldType: undefined,
-        editFlags: {
-          canCut: isEditable && hasSelection,
-          canCopy: hasSelection,
-          canPaste: isEditable,
-          canEditRichly: false
+      void openEditorContextMenu(
+        {
+          isEditable,
+          hasImageContents: false,
+          selectionText,
+          wordUnderCursor,
+          inputFieldType: undefined,
+          editFlags: {
+            canCut: isEditable && hasSelection,
+            canCopy: hasSelection,
+            canPaste: isEditable,
+            canEditRichly: false
+          },
+          x: event.clientX,
+          y: event.clientY
         },
-        x: event.clientX,
-        y: event.clientY
-      }).catch(() => {})
+        event.clientX,
+        event.clientY
+      )
       return
     }
 
@@ -264,21 +296,25 @@ const setupEditorContextMenu = (): void => {
       : getWordUnderCursor(event.clientX, event.clientY)
 
     event.preventDefault()
-    void popupContextMenu({
-      isEditable: true,
-      hasImageContents: hasImageTarget,
-      selectionText,
-      wordUnderCursor,
-      inputFieldType: undefined,
-      editFlags: {
-        canCut: hasSelection,
-        canCopy: hasSelection,
-        canPaste: true,
-        canEditRichly: true
+    void openEditorContextMenu(
+      {
+        isEditable: true,
+        hasImageContents: hasImageTarget,
+        selectionText,
+        wordUnderCursor,
+        inputFieldType: undefined,
+        editFlags: {
+          canCut: hasSelection,
+          canCopy: hasSelection,
+          canPaste: true,
+          canEditRichly: true
+        },
+        x: event.clientX,
+        y: event.clientY
       },
-      x: event.clientX,
-      y: event.clientY
-    }).catch(() => {})
+      event.clientX,
+      event.clientY
+    )
   })
 }
 

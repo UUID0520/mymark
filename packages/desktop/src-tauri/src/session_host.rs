@@ -3713,7 +3713,11 @@ impl SessionHost {
                 broadcast_obj.insert("theme".into(), Value::String(next_theme));
             }
 
-            if obj.contains_key("theme") || obj.contains_key("followSystemTheme") {
+            if obj.contains_key("theme")
+                || obj.contains_key("followSystemTheme")
+                || obj.contains_key("lightModeTheme")
+                || obj.contains_key("darkModeTheme")
+            {
                 self.app_menu.update_theme_checks();
             }
 
@@ -5234,7 +5238,23 @@ impl SessionHost {
 
         if let Some(theme_id) = command_id.strip_prefix("theme.") {
             if !theme_id.starts_with("header.") && theme_id != "follow-disabled" {
-                let _ = self.apply_preferences_patch(app, &json!({ "theme": theme_id }));
+                if self.preferences.get_bool("followSystemTheme", false) {
+                    let sys_dark = should_use_dark_colors();
+                    let is_dark = is_dark_theme_id(Some(theme_id));
+                    if is_dark == sys_dark {
+                        let mode_key = if is_dark {
+                            "darkModeTheme"
+                        } else {
+                            "lightModeTheme"
+                        };
+                        let _ = self.apply_preferences_patch(
+                            app,
+                            &json!({ mode_key: theme_id, "theme": theme_id }),
+                        );
+                    }
+                } else {
+                    let _ = self.apply_preferences_patch(app, &json!({ "theme": theme_id }));
+                }
             }
             return;
         }

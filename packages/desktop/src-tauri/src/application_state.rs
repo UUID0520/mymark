@@ -104,7 +104,7 @@ pub fn create_default_layout(prefs: &Map<String, Value>) -> WindowLayoutState {
         .unwrap_or(false);
     WindowLayoutState {
         sidebar: SidebarLayout {
-            visible: false,
+            visible: true,
             active_view: "files".to_string(),
             preferred_width_px: 280.0,
             opened_files: OpenedFilesLayout {
@@ -113,7 +113,7 @@ pub fn create_default_layout(prefs: &Map<String, Value>) -> WindowLayoutState {
             },
         },
         outline: OutlineLayout {
-            visible: false,
+            visible: true,
             position: toc_position,
             preferred_width_px: 240.0,
         },

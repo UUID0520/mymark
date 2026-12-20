@@ -8,8 +8,6 @@
         :pathname="pathname"
         :filename="filename"
         :active="windowActive"
-        :word-count="wordCount"
-        :selection-word-count="selectionWordCount"
         :platform="platform"
         :is-saved="isSaved"
       />
@@ -28,6 +26,10 @@
         :show-tab-bar="showTabBar"
         :text-direction="textDirection"
         :platform="platform"
+        :pathname="pathname"
+        :word-count="wordCount"
+        :selection-word-count="selectionWordCount"
+        :is-saved="isSaved"
       />
       <command-palette
         v-if="commandPaletteMounted"
@@ -50,6 +52,7 @@
         ref="importRef"
       />
     </div>
+    <web-context-menu />
   </div>
 </template>
 
@@ -62,6 +65,7 @@ import Recent from '@/components/recent/index.vue'
 import EditorWithTabs from '@/components/editorWithTabs/index.vue'
 import TitleBar from '@/components/titleBar/index.vue'
 import SideBar from '@/components/sideBar/index.vue'
+import WebContextMenu from '@/components/webMenu/WebContextMenu.vue'
 import bus from '@/bus'
 import { DEFAULT_STYLE } from '@/config'
 import { bootInfo, hasMarkdownExtension, onEvent, sendChannel } from '@/platform'

@@ -109,6 +109,7 @@
       "toggleSidebar": "Toggle Sidebar",
       "toggleTabbar": "Toggle Tabbar",
       "commandPalette": "Command Palette",
+      "readOnlyMode": "Reading Mode",
       "sourceCodeMode": "Source Code Mode",
       "typewriterMode": "Typewriter Mode",
       "focusMode": "Focus Mode",
@@ -135,7 +136,7 @@
     "theme": {
       "theme": "&Theme",
       "dark": "Dark",
-      "followThemDisabled": "Theme selection disabled when following system theme",
+      "followThemDisabled": "Following system appearance — choose a theme for the current mode",
       "lightThemes": "Light Themes",
       "darkThemes": "Dark Themes",
       "ayuDark": "Ayu Dark",
@@ -253,7 +254,7 @@
     "toc": {
       "expand": "Expand table of contents",
       "collapse": "Collapse table of contents",
-      "empty": "No headings",
+      "empty": "Outline is empty",
       "resize": "Resize table of contents",
       "title": "Table Of Contents",
       "expandAll": "Expand all",
@@ -261,8 +262,7 @@
     },
     "icons": {
       "files": "Files",
-      "search": "Search",
-      "settings": "Settings"
+      "outline": "Outline"
     },
     "move": {
       "title": "Move file or folder",
@@ -287,13 +287,23 @@
     "restore": "Restore",
     "close": "Close",
     "documentStatistics": {
-      "title": "Document statistics",
+      "title": "Word count",
+      "minutes": "min",
+      "lines": "lines",
+      "wordsShort": "words",
+      "charsShort": "chars",
+      "paragraphsShort": "paras",
       "fileInformation": "File information",
       "created": "Created",
       "lastModified": "Modified",
       "unavailable": "—",
       "open": "Open document statistics"
     }
+  },
+  "footerBar": {
+    "toggleSideBar": "Show / Hide Sidebar",
+    "exitSourceCodeMode": "Exit Source Code Mode",
+    "spellCheck": "Spell Check"
   },
   "commandPalette": {
     "placeholder": "Type a command to execute",
@@ -503,9 +513,11 @@
         "fontSize": "Font size",
         "lineHeight": "Line height",
         "fontFamily": "Font family",
-        "maxWidth": "Maximum editor content width",
-        "maxWidthNotes": "Maximum width of editor content. Enter a number followed by px, ch (characters) or %, e.g. 800px, 80ch or 60%. Leave empty to use the default width.",
-        "maxWidthInvalid": "Enter a number followed by px, ch or %, e.g. 800px.",
+        "contentWidth": "Content width",
+        "contentWidthNotes": "Choose the maximum width of the editor content area.",
+        "widthStandard": "Standard",
+        "widthWide": "Wide",
+        "widthWider": "Wider",
         "codeFontFamily": "Code font family",
         "codeFontFamilyNotes": "Applies to inline code and code blocks."
       },

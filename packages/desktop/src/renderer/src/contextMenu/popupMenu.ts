@@ -1,7 +1,7 @@
-// Serialize menu descriptors for backend popup and route returned IDs to renderer callbacks.
+// Open renderer-defined context menus through the unified floating Web menu.
 
 import type { MenuTemplate, MenuTemplateItem, MenuPopupPosition } from '@shared/types/menu'
-import { isTauriRuntime, onEvent, windowControl, type EventSubscription } from '@/platform'
+import { openWebMenu } from '@/components/webMenu/menuStore'
 
 // Renderer-side click handler. Receives the optional payload supplied when the
 // popup was opened (e.g. a tab id).
@@ -21,7 +21,6 @@ export interface ContextMenuItem {
 }
 
 let nextId = 1
-let nextPopupId = 1
 const nextItemId = (): string => `mi-${nextId++}`
 
 const serialize = (
@@ -55,52 +54,25 @@ export const popupContextMenu = (
   position: MenuPopupPosition,
   payload: unknown = {}
 ): void => {
-  const popupId = `pm-${nextPopupId++}`
   const handlers = new Map<string, MenuClickHandler | undefined>()
   const template = serialize(items, handlers)
 
-  let clickSub: EventSubscription | null = null
-  let closedSub: EventSubscription | null = null
-  let cleanedUp = false
-
-  const cleanup = (): void => {
-    cleanedUp = true
-    clickSub?.()
-    closedSub?.()
-    clickSub = null
-    closedSub = null
-    handlers.clear()
-  }
-
-  clickSub = onEvent('mt::menu::click', (_e, message) => {
-    const msg = message as { id?: string; popupId?: string } | string | undefined
-    if (typeof msg === 'object' && msg !== null && msg.popupId && msg.popupId !== popupId) {
-      return
-    }
-    const id = typeof msg === 'string' ? msg : (msg?.id ?? '')
-    const handler = handlers.get(id)
-    if (typeof handler === 'function') {
-      try {
-        handler(payload)
-      } catch (err) {
-        console.error(err)
+  openWebMenu(template, position, {
+    sourceKey: 'context-menu',
+    minWidth: 180,
+    onSelect: (item) => {
+      if (!item.id) return
+      const handler = handlers.get(item.id)
+      if (typeof handler === 'function') {
+        try {
+          handler(payload)
+        } catch (err) {
+          console.error(err)
+        }
       }
+    },
+    onClose: () => {
+      handlers.clear()
     }
   })
-
-  closedSub = onEvent('mt::menu::closed', (_e, message) => {
-    const msg = message as { popupId?: string } | undefined
-    if (msg?.popupId && msg.popupId !== popupId) return
-    cleanup()
-  })
-
-  if (isTauriRuntime()) {
-    void Promise.all([clickSub.ready, closedSub.ready]).then(() => {
-      if (!cleanedUp) {
-        windowControl.popupMenu(template, position, popupId)
-      }
-    })
-  } else {
-    windowControl.popupMenu(template, position, popupId)
-  }
 }
