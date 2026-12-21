@@ -68,7 +68,7 @@ body:
     id: mymark-version
     attributes:
       label: MyMark Version
-      placeholder: 'e.g. 0.0.1-dev'
+      placeholder: 'e.g. 0.0.2-dev'
     validations:
       required: true
 

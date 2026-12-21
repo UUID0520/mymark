@@ -94,7 +94,7 @@ pnpm run build:linux
 Windows Release 产物路径：
 
 - 独立可执行文件：`packages/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/MyMark.exe`
-- NSIS 安装程序：`packages/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/MyMark_0.0.1-dev_x64-setup.exe`
+- NSIS 安装程序：`packages/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/MyMark_0.0.2-dev_x64-setup.exe`
 
 ## 测试与检查
 

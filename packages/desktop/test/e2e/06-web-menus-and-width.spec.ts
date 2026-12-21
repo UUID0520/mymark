@@ -239,11 +239,11 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
       .poll(async() => await page.evaluate(() => document.querySelector('#editor-width')?.textContent ?? ''))
       .toContain('--editor-area-width: calc(100px + 900px);')
 
-    // About dialog displays the updated 0.0.1-dev version string.
+    // About dialog displays the updated 0.0.2-dev version string.
     await mtExecuteCommand(page, 'help.about')
     const aboutDialog = page.locator('.about-dialog .el-dialog')
     await expect(aboutDialog).toBeVisible()
-    await expect(aboutDialog).toContainText('v0.0.1-dev')
+    await expect(aboutDialog).toContainText('v0.0.2-dev')
     await page.keyboard.press('Escape')
     await expect(aboutDialog).toBeHidden()
 
