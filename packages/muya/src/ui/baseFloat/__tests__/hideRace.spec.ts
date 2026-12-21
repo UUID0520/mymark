@@ -21,6 +21,27 @@ function makeFloat(): TestFloat {
     return new TestFloat(muya, 'mu-test-float');
 }
 
+function makeListenableFloat() {
+    const scrollContainer = document.createElement('div');
+    scrollContainer.style.overflowY = 'auto';
+    const domNode = document.createElement('div');
+    scrollContainer.appendChild(domNode);
+    document.body.appendChild(scrollContainer);
+    const listeners = new Map<string, EventListener>();
+    const eventCenter = {
+        emit: vi.fn(),
+        attachDOMEvent: vi.fn((target: EventTarget, event: string, listener: EventListener) => {
+            if (target === scrollContainer && event === 'scroll')
+                listeners.set('scroll', listener);
+            return '';
+        }),
+    };
+    const muya = { domNode, eventCenter } as unknown as Muya;
+    const float = new TestFloat(muya, 'mu-test-scroll-float');
+    float.listen();
+    return { float, scrollContainer, emitScroll: () => listeners.get('scroll')?.({ target: scrollContainer } as unknown as Event) };
+}
+
 const reference = {
     getBoundingClientRect: () => ({
         x: 0,
@@ -60,5 +81,30 @@ describe('baseFloat hide() vs in-flight position update', () => {
         // remain hidden — no late `.then()` may flip opacity back to 1.
         await tick();
         expect(float.floatBox!.style.opacity).toBe('0');
+    });
+
+    it('baselines scrollTop on show() instead of latching scroll events while hidden', async () => {
+        const { float, scrollContainer, emitScroll } = makeListenableFloat();
+
+        try {
+            scrollContainer.scrollTop = 500;
+            emitScroll();
+
+            float.show(reference);
+            await tick();
+            expect(float.status).toBe(true);
+
+            scrollContainer.scrollTop = 510;
+            emitScroll();
+            expect(float.status).toBe(true);
+
+            scrollContainer.scrollTop = 560;
+            emitScroll();
+            expect(float.status).toBe(false);
+        }
+        finally {
+            float.destroy();
+            scrollContainer.remove();
+        }
     });
 });

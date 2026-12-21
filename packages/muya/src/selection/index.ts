@@ -174,7 +174,7 @@ class Selection {
         return selection?.kind === SelectionType.IMAGE ? selection : null;
     }
 
-    setSelection(state: TSelectionState | null): boolean {
+    setSelection(state: TSelectionState | null, { forceNotify = false } = {}): boolean {
         if (state !== null && !isSelectionState(state))
             return false;
         const selection = state ? this._resolve(state) : null;
@@ -216,6 +216,8 @@ class Selection {
         finally {
             this._setting = false;
         }
+        if (forceNotify)
+            this._lastPublished = '';
         this.notify();
         return true;
     }

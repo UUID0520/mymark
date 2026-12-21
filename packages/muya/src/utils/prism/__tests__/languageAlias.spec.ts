@@ -28,3 +28,23 @@ describe('c++ language alias (#2910)', () => {
         expect(() => prism.tokenize('int main(){}', prism.languages[resolved])).not.toThrow();
     });
 });
+
+describe('case-insensitive language normalization', () => {
+    it('normalizes uppercase and mixed-case ids and aliases to canonical lowercase ids', () => {
+        expect(transformAliasToOrigin(['Lua', 'LUA', 'JavaScript', 'JS', 'C++', 'H++', 'CPP', ' TypeScript ']))
+            .toEqual(['lua', 'lua', 'javascript', 'javascript', 'cpp', 'cpp', 'cpp', 'typescript']);
+    });
+
+    it('loads and tokenizes Lua when requested with uppercase casing', async () => {
+        await loadLanguage('Lua');
+        const resolved = transformAliasToOrigin(['Lua'])[0];
+        expect(resolved).toBe('lua');
+        expect(prism.languages.lua).toBeTruthy();
+        expect(() => prism.tokenize('local x = 1', prism.languages.lua)).not.toThrow();
+    });
+
+    it('ignores meta and prototype property names when loading languages', async () => {
+        const statuses = await loadLanguage(['meta', 'toString']);
+        expect(statuses.every(item => item.status === 'noexist')).toBe(true);
+    });
+});

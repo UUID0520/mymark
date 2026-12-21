@@ -266,6 +266,10 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     const markdown = [
       '# Intro',
       '',
+      '```Lua',
+      ...Array.from({ length: 30 }, (_, i) => `local item_${i} = ${i}`),
+      '```',
+      '',
       '### PathRequest路径请求处理流程',
       '',
       'Body paragraph text for spacing.',
@@ -426,6 +430,43 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     expect(toolbarMetrics.top).toBeGreaterThan(20)
     expect(toolbarMetrics.bottom).toBeLessThanOrEqual(targetGeometry.headingTop + 8)
     expect(targetGeometry.headingTop - toolbarMetrics.bottom).toBeLessThan(40)
+
+    // Uppercase fence language (`Lua`) must highlight with Prism tokens just like `lua`.
+    await expect
+      .poll(async() => await editor.locator('pre.mu-code-block .mu-codeblock-content span.token').count())
+      .toBeGreaterThan(0)
+
+    // Small wheel scroll after scrolling down must keep the inline format toolbar visible.
+    const scrollBeforeWheel = await page.evaluate(() => document.querySelector('.editor-component')?.scrollTop ?? 0)
+    expect(scrollBeforeWheel).toBeGreaterThan(100)
+    await page.mouse.wheel(0, 10)
+    await sleep(250)
+    const toolbarOpacityAfterSmallWheel = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('.mu-float-wrapper.mu-format-picker-container')
+      return el ? getComputedStyle(el).opacity : '0'
+    })
+    expect(toolbarOpacityAfterSmallWheel).toBe('1')
+
+    // Dragging inside the active selection and cancelling (Escape) must restore the toolbar.
+    const selectedMid = await page.evaluate(() => {
+      const sel = document.getSelection()
+      if (!sel || sel.rangeCount === 0) return null
+      const r = sel.getRangeAt(0).getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    })
+    expect(selectedMid).not.toBeNull()
+    if (!selectedMid) throw new Error('Expected active selection midpoint')
+    await page.mouse.move(selectedMid.x, selectedMid.y)
+    await page.mouse.down()
+    await page.mouse.move(selectedMid.x + 20, selectedMid.y, { steps: 4 })
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await sleep(250)
+    const toolbarOpacityAfterCancelDrag = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('.mu-float-wrapper.mu-format-picker-container')
+      return el ? getComputedStyle(el).opacity : '0'
+    })
+    expect(toolbarOpacityAfterCancelDrag).toBe('1')
 
     // Verify dark-mode Mermaid sequenceDiagram adapts pastel rect fills and boosts text/line contrast.
     const diagramPreview = editor.locator('.mu-diagram-preview')

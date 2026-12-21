@@ -2,7 +2,9 @@ import type { ILexOption } from './types';
 import { Marked } from 'marked';
 import { markedHighlight } from 'marked-highlight';
 import Prism from 'prismjs';
-import { DIAGRAM_TYPES } from '../diagram/fence';
+import { diagramTypeOfLang } from '../diagram/fence';
+import { firstWordOfInfo } from '../index';
+import { transformAliasToOrigin } from '../prism/loadLanguage';
 import compactNestedLists from './compactNestedLists';
 import emojiExtension from './extensions/emoji';
 import fancyListsHtmlExtension from './extensions/fancyListsHtml';
@@ -20,18 +22,20 @@ import { DEFAULT_OPTIONS } from './options';
 import walkTokens from './walkTokens';
 
 function highlight(code: string, lang: string) {
-    if (!lang)
+    const rawLang = firstWordOfInfo(lang);
+    if (!rawLang)
         return code;
 
-    if ((DIAGRAM_TYPES as readonly string[]).includes(lang))
+    if (diagramTypeOfLang(rawLang))
         return code;
 
-    const grammar = Prism.languages[lang];
+    const resolvedLang = transformAliasToOrigin([rawLang])[0] ?? '';
+    const grammar = resolvedLang ? Prism.languages[resolvedLang] : undefined;
     if (!grammar) {
         console.warn(`Unable to find grammar for "${lang}".`);
         return code;
     }
-    return Prism.highlight(code, grammar, lang);
+    return Prism.highlight(code, grammar, resolvedLang);
 }
 
 export function getHighlightHtml(src: string, options: ILexOption = {}) {

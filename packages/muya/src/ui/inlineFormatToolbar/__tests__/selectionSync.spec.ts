@@ -210,4 +210,55 @@ describe('inlineFormatToolbar self-syncs its highlight on selection-change', () 
             rectSpy.mockRestore();
         }
     });
+
+    it('does not leave dragging stuck after a right-click mousedown', () => {
+        const muya = bootMuya('hello world\n');
+        const toolbar = new InlineFormatToolbar(muya);
+
+        muya.domNode.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true }));
+        emitSelectionChange(muya, [{ type: 'strong' }]);
+
+        expect(toolbar.status).toBe(true);
+    });
+
+    it('keeps the toolbar open on an editor click with an active selection, and hides on outside click', () => {
+        const muya = bootMuya('hello world\n');
+        const toolbar = new InlineFormatToolbar(muya);
+        emitSelectionChange(muya, []);
+        expect(toolbar.status).toBe(true);
+
+        const content = muya.editor.scrollPage!.firstContentInDescendant()!.domNode!;
+        content.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(toolbar.status).toBe(true);
+
+        document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(toolbar.status).toBe(false);
+    });
+
+    it('reopens the toolbar when a text drag is cancelled', () => {
+        const muya = bootMuya('hello world\n');
+        const toolbar = new InlineFormatToolbar(muya);
+        const content = muya.editor.scrollPage!.firstContentInDescendant() as Format;
+        const rectSpy = vi.spyOn(Range.prototype, 'getClientRects').mockReturnValue([
+            { left: 10, right: 100, top: 10, bottom: 30, width: 90, height: 20, x: 10, y: 10, toJSON: () => ({}) },
+        ] as unknown as DOMRectList);
+        const originalElementFromPoint = document.elementFromPoint;
+        document.elementFromPoint = () => content.domNode ?? null;
+
+        try {
+            content.setCursor(0, 5, true);
+            expect(toolbar.status).toBe(true);
+
+            content.domNode!.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 20, clientY: 20, bubbles: true, cancelable: true }));
+            document.dispatchEvent(new MouseEvent('mousemove', { clientX: 40, clientY: 20, bubbles: true, cancelable: true }));
+            expect(toolbar.status).toBe(false);
+
+            muya.editor.textDrag!.cancel(true);
+            expect(toolbar.status).toBe(true);
+        }
+        finally {
+            rectSpy.mockRestore();
+            document.elementFromPoint = originalElementFromPoint;
+        }
+    });
 });

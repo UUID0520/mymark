@@ -42,4 +42,11 @@ describe('extended diagram fences', () => {
         expect(diagramMetaLang('dot')).toBe('yaml');
         expect(diagramMetaLang('d2')).toBe('yaml');
     });
+
+    it('matches mixed-case and uppercase diagram fence names', () => {
+        expect(diagramTypeOfLang('Mermaid')).toBe('mermaid');
+        expect(diagramTypeOfLang('PLANTUML')).toBe('plantuml');
+        expect(diagramTypeOfLang('Vega-Lite')).toBe('vega-lite');
+        expect(diagramTypeOfLang('ECharts')).toBe('echarts');
+    });
 });

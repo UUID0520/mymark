@@ -14,20 +14,46 @@ export const loadedLanguages = new Set([
 
 const { languages } = components;
 
+// Prism omits c++/h++ aliases; register them once on the shared language table (#2910).
+if (languages.cpp) {
+    const existing = languages.cpp.alias;
+    const alias = Array.isArray(existing) ? [...existing] : existing ? [existing] : [];
+    for (const name of ['c++', 'h++']) {
+        if (!alias.includes(name))
+            alias.push(name);
+    }
+    languages.cpp.alias = alias;
+}
+
+function normalizeLangKey(lang: string): string {
+    return lang.trim().toLowerCase();
+}
+
+function hasPrismLanguage(lang: string): boolean {
+    return lang !== 'meta' && Object.hasOwn(languages, lang);
+}
+
 export function transformAliasToOrigin(langs: string[]) {
     const result = [];
 
-    for (const lang of langs) {
-        if (languages[lang]) {
+    for (const rawLang of langs) {
+        const lang = normalizeLangKey(rawLang);
+        if (!lang) {
+            result.push('');
+            continue;
+        }
+        if (hasPrismLanguage(lang)) {
             result.push(lang);
         }
         else {
             const language = Object.keys(languages).find((name) => {
+                if (name === 'meta')
+                    return false;
                 const l = languages[name];
                 if (l.alias) {
                     return (
-                        l.alias === lang
-                        || (Array.isArray(l.alias) && l.alias.includes(lang))
+                        (typeof l.alias === 'string' && l.alias.toLowerCase() === lang)
+                        || (Array.isArray(l.alias) && l.alias.some((a: string) => a.toLowerCase() === lang))
                     );
                 }
 
@@ -66,12 +92,16 @@ function initLoadLanguage(Prism: IPrismLike) {
         if (!Array.isArray(langs))
             langs = [langs];
 
+        const resolvedLangs = transformAliasToOrigin(langs).filter(Boolean);
+        if (!resolvedLangs.length)
+            return [];
+
         const statuses: ILangLoadStatus[] = [];
         // Include grammars loaded externally; getLoader ignores unknown IDs.
         const loaded = [...loadedLanguages, ...Object.keys(Prism.languages)];
 
         const loadComponent = async (lang: string): Promise<void> => {
-            if (!(lang in components.languages)) {
+            if (!hasPrismLanguage(lang)) {
                 statuses.push({ lang, status: 'noexist' });
                 return;
             }
@@ -88,7 +118,7 @@ function initLoadLanguage(Prism: IPrismLike) {
         };
 
         // Load dependencies before their dependents: cpp extends c and cannot register first.
-        await getLoader(components, langs, loaded).load(loadComponent, {
+        await getLoader(components, resolvedLangs, loaded).load(loadComponent, {
             series: (before: Promise<void>, after: () => Promise<void>) =>
                 before.then(after),
             parallel: (values: Promise<void>[]) => Promise.all(values),

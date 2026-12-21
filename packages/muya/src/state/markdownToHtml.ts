@@ -7,7 +7,7 @@ import exportStyle from '../assets/styles/exportStyle.css?inline';
 import { EXPORT_DOMPURIFY_CONFIG } from '../config';
 import { isHTMLElement, sanitize, unescapeHTML } from '../utils';
 import loadRenderer from '../utils/diagram';
-import { DIAGRAM_TYPES, diagramTypeOfLang } from '../utils/diagram/fence';
+import { diagramTypeOfLang } from '../utils/diagram/fence';
 import { renderMermaid } from '../utils/diagram/mermaid';
 import { renderDiagram } from '../utils/diagram/render';
 
@@ -59,9 +59,10 @@ export class MarkdownToHtml {
     constructor(public markdown: string, private _muya?: Muya) {}
 
     private async _renderMermaid() {
-        const codes = this._exportContainer!.querySelectorAll(
-            'code.language-mermaid',
-        );
+        const codes = [...this._exportContainer!.querySelectorAll('code[class*="language-"]')].filter((code) => {
+            const matchedClass = [...code.classList].find(cls => cls.startsWith('language-'));
+            return diagramTypeOfLang(matchedClass?.slice('language-'.length) ?? '') === 'mermaid';
+        });
         for (const code of codes) {
             const preEle = code.parentNode;
             if (!isHTMLElement(preEle))
@@ -93,9 +94,7 @@ export class MarkdownToHtml {
     }
 
     private async _renderDiagram() {
-        const types = DIAGRAM_TYPES.filter(type => type !== 'mermaid');
-        const selector = types.map(type => `code.language-${type}`).join(', ');
-        const codes = this._exportContainer!.querySelectorAll(selector);
+        const codes = this._exportContainer!.querySelectorAll('code[class*="language-"]');
 
         for (const code of codes) {
             const rawCode = unescapeHTML(code.innerHTML);

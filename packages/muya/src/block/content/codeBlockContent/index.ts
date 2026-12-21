@@ -311,7 +311,7 @@ class CodeBlockContent extends Content {
             return;
         }
         const { _lang: lang, text } = this;
-        const isMarkupCodeContent = /markup|html|xml|svg|mathml/.test(lang);
+        const isMarkupCodeContent = /markup|html|xml|svg|mathml/i.test(lang);
 
         if (isMarkupCodeContent) {
             const lastWordBeforeCursor

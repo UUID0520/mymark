@@ -7,23 +7,14 @@ const prism = Prism;
 window.Prism = Prism;
 import('prismjs/plugins/keep-markup/prism-keep-markup');
 
-// Prism omits c++/h++ aliases; register them once on the shared language table (#2910).
-if (languages.cpp) {
-    const existing = languages.cpp.alias;
-    const alias = Array.isArray(existing) ? [...existing] : existing ? [existing] : [];
-    for (const name of ['c++', 'h++']) {
-        if (!alias.includes(name))
-            alias.push(name);
-    }
-    languages.cpp.alias = alias;
-}
-
 const langs: {
     name: string;
     [key: string]: string;
 }[] = [];
 
 for (const name of Object.keys(languages)) {
+    if (name === 'meta')
+        continue;
     const lang = languages[name];
     langs.push({
         name,

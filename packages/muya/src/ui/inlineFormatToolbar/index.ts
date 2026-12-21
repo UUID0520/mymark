@@ -91,6 +91,10 @@ export class InlineFormatToolbar extends BaseFloat {
 
     private _colorPanelCloseTimer: number | null = null;
 
+    private _handleWindowBlur = () => {
+        this._dragging = false;
+    };
+
     /**
      * Create inline format toolbar instance
      * @param muya - Muya editor instance
@@ -117,9 +121,10 @@ export class InlineFormatToolbar extends BaseFloat {
             if (this._hasExternalFocus())
                 this.hide();
         });
-        eventCenter.attachDOMEvent(domNode, 'mousedown', () => {
+        eventCenter.attachDOMEvent(domNode, 'mousedown', (event) => {
             this._searchSelection = null;
-            this._dragging = true;
+            if (!(event instanceof MouseEvent) || event.button === 0)
+                this._dragging = true;
             this.hide();
         });
         eventCenter.attachDOMEvent(document, 'mouseup', () => {
@@ -129,6 +134,10 @@ export class InlineFormatToolbar extends BaseFloat {
                     this._syncSelection(this.muya.getSelection());
             });
         });
+        eventCenter.attachDOMEvent(document, 'dragend', () => {
+            this._dragging = false;
+        });
+        this.muya.domNode.ownerDocument.defaultView?.addEventListener('blur', this._handleWindowBlur);
         eventCenter.attachDOMEvent(domNode, 'compositionstart', () => {
             this.hide();
         });
@@ -219,9 +228,25 @@ export class InlineFormatToolbar extends BaseFloat {
         });
     }
 
+    protected override shouldHideOnDocumentClick(event: Event): boolean {
+        const target = event.target;
+        if (target instanceof Node && this.muya.domNode.contains(target)) {
+            const live = document.getSelection();
+            if (live && !live.isCollapsed && live.rangeCount > 0)
+                return false;
+        }
+        return true;
+    }
+
     override hide() {
         this._closeColorPanelNow();
         super.hide();
+    }
+
+    override destroy() {
+        this._clearColorPanelTimer();
+        this.muya.domNode.ownerDocument.defaultView?.removeEventListener('blur', this._handleWindowBlur);
+        super.destroy();
     }
 
     /**

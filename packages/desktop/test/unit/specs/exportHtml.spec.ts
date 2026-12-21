@@ -343,4 +343,23 @@ describe('exportStyledHTML — relative link paths (#1688)', () => {
     expect(out).toContain('href="#heading"')
     expect(out).not.toContain('file://')
   })
+
+  it('highlights uppercase and mixed-case fenced code languages', async() => {
+    const markdown = [
+      '```JavaScript',
+      'const value = 42',
+      '```',
+      '',
+      '```JS',
+      'const aliasValue = 7',
+      '```'
+    ].join('\n')
+    const out = await exportStyledHTML(NO_MUYA, markdown, {})
+    const doc = new DOMParser().parseFromString(out, 'text/html')
+    const blocks = [...doc.querySelectorAll('pre code')]
+
+    expect(blocks).toHaveLength(2)
+    expect(blocks[0]?.querySelectorAll('span.token').length).toBeGreaterThan(0)
+    expect(blocks[1]?.querySelectorAll('span.token').length).toBeGreaterThan(0)
+  })
 })

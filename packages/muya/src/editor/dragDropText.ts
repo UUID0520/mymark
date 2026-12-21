@@ -233,6 +233,7 @@ export class TextDrag {
         const source = this._source;
         if (!source)
             return;
+        const wasDragging = this._dragging;
         this._source = null;
         this._dragging = false;
         this._preview?.remove();
@@ -240,8 +241,12 @@ export class TextDrag {
         this._preview = this._indicator = null;
         delete this._muya.domNode.dataset.textDragging;
         this._muya.domNode.style.cursor = this._cursor;
-        if (restore && source && source.block.text === source.original && this._muya.isBlockInDocument(source.block))
-            this._muya.setSelection(source.selection);
+        if (restore && source && source.block.text === source.original && this._muya.isBlockInDocument(source.block)) {
+            if (wasDragging)
+                this._muya.editor.selection.setSelection(source.selection, { forceNotify: true });
+            else
+                this._muya.setSelection(source.selection);
+        }
     }
 
     private _down = (event: Event) => {
@@ -317,9 +322,10 @@ export class TextDrag {
         const target = targetAt(this._muya, event.clientX, event.clientY);
         const copy = isOsx ? event.altKey : event.ctrlKey;
         const dragging = this._dragging;
+        const willDrop = Boolean(dragging && target && canDropText(this._muya, source, target.endpoint, copy));
         this._suppressClick = dragging;
-        this.cancel();
-        if (dragging && target)
+        this.cancel(!willDrop);
+        if (willDrop && target)
             dropText(this._muya, source, target.endpoint, copy);
         else if (!dragging && target)
             target.endpoint.block.setCursor(target.endpoint.offset, target.endpoint.offset, true);

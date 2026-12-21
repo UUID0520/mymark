@@ -30,6 +30,7 @@ abstract class BaseFloat {
     public floatBox: HTMLElement | null = null;
     public container: HTMLElement | null = null;
     private _lastScrollTop: number | null = null;
+    private _scrollContainer: HTMLElement | null = null;
     protected cb: (...args: unknown[]) => void = noop;
 
     private _cleanup: (() => void) | null = null;
@@ -89,8 +90,11 @@ abstract class BaseFloat {
          * it means that the user's focus is no longer on the float box,
          * so the float box needs to be hidden.
          */
+        const scrollContainer = findScrollContainer(domNode);
+        this._scrollContainer = scrollContainer;
+
         const scrollHandler = (event: Event) => {
-            if (!isHTMLElement(event.target))
+            if (!this.status || !isHTMLElement(event.target))
                 return;
             if (typeof this._lastScrollTop !== 'number') {
                 this._lastScrollTop = event.target.scrollTop;
@@ -99,21 +103,25 @@ abstract class BaseFloat {
             }
 
             // only when scroll distance great than 50px, then hide the float box.
-            if (
-                this.status
-                && Math.abs(event.target.scrollTop - this._lastScrollTop) > 50
-            ) {
+            if (Math.abs(event.target.scrollTop - this._lastScrollTop) > 50) {
                 this.hide();
             }
         };
 
-        eventCenter.attachDOMEvent(document, 'click', this.hide.bind(this));
+        eventCenter.attachDOMEvent(document, 'click', (event) => {
+            if (this.shouldHideOnDocumentClick(event))
+                this.hide();
+        });
         eventCenter.attachDOMEvent(floatBox!, 'click', (event) => {
             event.stopPropagation();
             event.preventDefault();
         });
         eventCenter.attachDOMEvent(domNode, 'keydown', keydownHandler);
-        eventCenter.attachDOMEvent(findScrollContainer(domNode), 'scroll', scrollHandler);
+        eventCenter.attachDOMEvent(scrollContainer, 'scroll', scrollHandler);
+    }
+
+    protected shouldHideOnDocumentClick(_event: Event): boolean {
+        return true;
     }
 
     hide() {
@@ -172,6 +180,7 @@ abstract class BaseFloat {
         // concrete callback shape is accepted; the field stores it as
         // `unknown[]` so internal call sites can forward arbitrary args.
         this.cb = cb as (...args: unknown[]) => void;
+        this._lastScrollTop = this._scrollContainer ? this._scrollContainer.scrollTop : null;
 
         const cleanup = autoUpdate(reference, floatBox, () => {
             computePosition(reference, floatBox, {

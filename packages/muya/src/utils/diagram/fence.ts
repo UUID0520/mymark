@@ -22,7 +22,8 @@ const JSON_DIAGRAM_TYPES = new Set<IDiagramMeta['type']>(['vega-lite', 'wavedrom
  * @param lang the first word of the fence info string
  */
 export function diagramTypeOfLang(lang: string): IDiagramMeta['type'] | null {
-    return DIAGRAM_TYPES.find(type => type === lang) ?? null;
+    const normalized = lang.trim().toLowerCase();
+    return DIAGRAM_TYPES.find(type => type === normalized) ?? null;
 }
 
 export function diagramMetaLang(type: IDiagramMeta['type']): string {
