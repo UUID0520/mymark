@@ -123,6 +123,7 @@ import {
   type TSelectionState,
   type ISelectionChangePayload,
   SelectionType,
+  type IDiagramContextMenuPayload,
   type IPreviewDiagramPayload,
   type IMuyaOptions,
   type IReplaceOption,
@@ -1996,6 +1997,44 @@ onMounted(() => {
                 }
               ]
             : [])
+        ],
+        { x: event.clientX, y: event.clientY }
+      )
+    }
+  )
+  muya.on(
+    'diagram-context-menu',
+    ({ event, rendered, view, edit, remove, insertParagraph }: IDiagramContextMenuPayload) => {
+      event.preventDefault()
+      event.stopPropagation()
+      popupContextMenu(
+        [
+          {
+            label: t('contextMenu.diagram.edit'),
+            click: () => edit()
+          },
+          ...(rendered
+            ? [
+                {
+                  label: t('contextMenu.diagram.view'),
+                  click: () => view()
+                }
+              ]
+            : []),
+          { type: 'separator' },
+          {
+            label: t('contextMenu.insertParagraphBefore'),
+            click: () => insertParagraph('before')
+          },
+          {
+            label: t('contextMenu.insertParagraphAfter'),
+            click: () => insertParagraph('after')
+          },
+          { type: 'separator' },
+          {
+            label: t('contextMenu.diagram.delete'),
+            click: () => remove()
+          }
         ],
         { x: event.clientX, y: event.clientY }
       )

@@ -49,7 +49,8 @@ describe('useEditorStore LISTEN_FOR_FILE_CHANGE — a file changed on disk', () 
 
   const captureHandler = () => {
     const onMock = window.desktop.ipcRenderer.on as Mock
-    const call = onMock.mock.calls.find((c) => c[0] === 'mt::update-file')!
+    const call = onMock.mock.calls.find((c) => c[0] === 'mt::update-file')
+    if (!call) throw new Error('Missing mt::update-file listener registration')
     return call[1] as (e: unknown, payload: unknown) => void
   }
 

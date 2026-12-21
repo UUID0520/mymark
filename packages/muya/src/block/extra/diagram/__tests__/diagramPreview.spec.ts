@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-import type { Muya } from '../../../../muya';
 import type { IDiagramMeta, IDiagramState } from '../../../../state/types';
+import type { IDiagramContextMenuPayload } from '../diagramPreview';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CLASS_NAMES } from '../../../../config';
 import I18n from '../../../../i18n';
 import { en } from '../../../../locales/en';
 import { zhCN } from '../../../../locales/zh-CN';
+import { Muya } from '../../../../muya';
 import DiagramPreview from '../diagramPreview';
 
 // The diagram renderer (`utils/diagram` default export) dynamically imports
@@ -19,8 +20,13 @@ vi.mock('../../../../utils/diagram', () => ({
 }));
 
 const bootedHosts: HTMLElement[] = [];
+const editors: Muya[] = [];
 
 afterEach(() => {
+    for (const muya of editors.splice(0)) {
+        muya.destroy();
+        muya.domNode.remove();
+    }
     while (bootedHosts.length) bootedHosts.pop()!.remove();
     loadRendererMock.mockReset();
 });
@@ -115,7 +121,12 @@ describe('diagramPreview — invalid / error state', () => {
 });
 
 describe('diagramPreview — clickHandler routing', () => {
-    it.each(['svg', 'img'])('opens a successfully rendered %s while reading', async (tag) => {
+    it.each([
+        ['svg', false],
+        ['svg', true],
+        ['img', false],
+        ['img', true],
+    ])('opens a successfully rendered %s on click (readOnly=%s) without entering source edit mode', async (tag, isReadOnly) => {
         loadRendererMock.mockResolvedValue({
             parse: () => ({
                 drawSVG: (target: HTMLElement) => {
@@ -125,7 +136,12 @@ describe('diagramPreview — clickHandler routing', () => {
         });
         const { preview, muya } = makePreview('', 'flowchart');
         const emit = vi.fn();
-        Object.assign(muya, { isReadOnly: true, eventCenter: { emit } });
+        const setCursor = vi.fn();
+        const parent = {
+            firstContentInDescendant: vi.fn(() => ({ setCursor })),
+        };
+        preview.parent = parent as unknown as DiagramPreview['parent'];
+        Object.assign(muya, { isReadOnly, eventCenter: { emit } });
         await preview.update('st=>start: go');
         preview.domNode!.click();
 
@@ -135,12 +151,37 @@ describe('diagramPreview — clickHandler routing', () => {
             preview: preview.domNode,
             label: muya.i18n.t('Diagram'),
         });
+        expect(parent.firstContentInDescendant).not.toHaveBeenCalled();
+        expect(setCursor).not.toHaveBeenCalled();
+    });
+
+    it('prevents default on primary mousedown only when rendered', async () => {
+        loadRendererMock.mockResolvedValue({
+            parse: () => ({
+                drawSVG: (target: HTMLElement) => {
+                    target.innerHTML = '<svg width="10" height="10"></svg>';
+                },
+            }),
+        });
+        const { preview } = makePreview('', 'flowchart');
+        const unrenderedEvent = new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true });
+        preview.domNode!.dispatchEvent(unrenderedEvent);
+        expect(unrenderedEvent.defaultPrevented).toBe(false);
+
+        await preview.update('st=>start: go');
+        const rightEvent = new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true });
+        preview.domNode!.dispatchEvent(rightEvent);
+        expect(rightEvent.defaultPrevented).toBe(false);
+
+        const primaryEvent = new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true });
+        preview.domNode!.dispatchEvent(primaryEvent);
+        expect(primaryEvent.defaultPrevented).toBe(true);
     });
 
     it('does not infer successful rendering from injected DOM', () => {
         const { preview, muya } = makePreview('');
         const emit = vi.fn();
-        Object.assign(muya, { isReadOnly: true, eventCenter: { emit } });
+        Object.assign(muya, { isReadOnly: false, eventCenter: { emit } });
         preview.domNode!.innerHTML = '<svg></svg>';
         preview.domNode!.click();
         expect(emit).not.toHaveBeenCalled();
@@ -150,7 +191,7 @@ describe('diagramPreview — clickHandler routing', () => {
         loadRendererMock.mockResolvedValue({ parse: () => ({ drawSVG: vi.fn() }) });
         const { preview, muya } = makePreview('', 'flowchart');
         const emit = vi.fn();
-        Object.assign(muya, { isReadOnly: true, eventCenter: { emit } });
+        Object.assign(muya, { isReadOnly: false, eventCenter: { emit } });
         await preview.update('valid');
         preview.domNode!.click();
         expect(emit).toHaveBeenCalledTimes(1);
@@ -165,7 +206,7 @@ describe('diagramPreview — clickHandler routing', () => {
         expect(emit).not.toHaveBeenCalled();
     });
 
-    it('preventDefault + stopPropagation + setCursor(0,0) on the parent first content', () => {
+    it('preventDefault + stopPropagation without entering source edit when unrendered', () => {
         const { preview } = makePreview('');
         const setCursor = vi.fn();
         const cursorBlock = { setCursor };
@@ -183,11 +224,11 @@ describe('diagramPreview — clickHandler routing', () => {
 
         expect(event.preventDefault).toHaveBeenCalledTimes(1);
         expect(event.stopPropagation).toHaveBeenCalledTimes(1);
-        expect(parent.firstContentInDescendant).toHaveBeenCalledTimes(1);
-        expect(setCursor).toHaveBeenCalledWith(0, 0);
+        expect(parent.firstContentInDescendant).not.toHaveBeenCalled();
+        expect(setCursor).not.toHaveBeenCalled();
     });
 
-    it('still preventDefault/stopPropagation but does not throw when parent is null', () => {
+    it('still preventDefault/stopPropagation and does not throw when parent is null', () => {
         const { preview } = makePreview('');
         preview.parent = null;
 
@@ -214,7 +255,111 @@ describe('diagramPreview — clickHandler routing', () => {
         } as unknown as Event;
 
         expect(() => preview.clickHandler(event)).not.toThrow();
-        expect(parent.firstContentInDescendant).toHaveBeenCalledTimes(1);
+        expect(parent.firstContentInDescendant).not.toHaveBeenCalled();
+    });
+});
+
+describe('diagramPreview — contextMenuHandler routing', () => {
+    function bootDiagramEditor() {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const muya = new Muya(host, {
+            markdown: '```flowchart\nst=>start: go\n```\n',
+        });
+        muya.init({ focus: false });
+        editors.push(muya);
+        return muya;
+    }
+
+    it('emits diagram-context-menu in edit mode with working view and edit actions', async () => {
+        loadRendererMock.mockResolvedValue({
+            parse: () => ({
+                drawSVG: (target: HTMLElement) => {
+                    target.innerHTML = '<svg width="10" height="10"></svg>';
+                },
+            }),
+        });
+        const { preview, muya } = makePreview('', 'flowchart');
+        document.body.append(preview.domNode!);
+        const emit = vi.fn();
+        const setCursor = vi.fn();
+        preview.parent = {
+            firstContentInDescendant: vi.fn(() => ({ setCursor })),
+        } as unknown as DiagramPreview['parent'];
+        Object.assign(muya, { isReadOnly: false, eventCenter: { emit } });
+        await preview.update('st=>start: go');
+
+        const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 50 });
+        preview.domNode!.dispatchEvent(event);
+
+        expect(emit).toHaveBeenCalledTimes(1);
+        const [eventName, payload] = emit.mock.calls[0] as [string, IDiagramContextMenuPayload];
+        expect(eventName).toBe('diagram-context-menu');
+        expect(payload.event).toBe(event);
+        expect(payload.type).toBe('flowchart');
+        expect(payload.code).toBe('st=>start: go');
+        expect(payload.preview).toBe(preview.domNode);
+        expect(payload.label).toBe(muya.i18n.t('Diagram'));
+        expect(payload.rendered).toBe(true);
+
+        payload.view();
+        expect(emit).toHaveBeenLastCalledWith('preview-diagram', {
+            type: 'flowchart',
+            code: 'st=>start: go',
+            preview: preview.domNode,
+            label: muya.i18n.t('Diagram'),
+        });
+
+        payload.edit();
+        expect(setCursor).toHaveBeenCalledWith(0, 0);
+
+        preview.domNode!.remove();
+        emit.mockClear();
+        setCursor.mockClear();
+        payload.view();
+        payload.edit();
+        expect(emit).not.toHaveBeenCalled();
+        expect(setCursor).not.toHaveBeenCalled();
+    });
+
+    it('does not emit diagram-context-menu in reading mode', () => {
+        const { preview, muya } = makePreview('');
+        const emit = vi.fn();
+        Object.assign(muya, { isReadOnly: true, eventCenter: { emit } });
+
+        preview.domNode!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('wires edit, insertParagraph, and remove against a real Muya diagram block', async () => {
+        loadRendererMock.mockResolvedValue({
+            parse: () => ({
+                drawSVG: (target: HTMLElement) => {
+                    target.innerHTML = '<svg width="10" height="10"></svg>';
+                },
+            }),
+        });
+        const muya = bootDiagramEditor();
+        let captured: IDiagramContextMenuPayload | null = null;
+        muya.on('diagram-context-menu', (payload: IDiagramContextMenuPayload) => {
+            captured = payload;
+        });
+
+        const previewEl = muya.domNode.querySelector<HTMLElement>('.mu-diagram-preview')!;
+        const figureEl = muya.domNode.querySelector<HTMLElement>('figure.mu-diagram-block')!;
+        previewEl.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+
+        expect(captured).not.toBeNull();
+        captured!.edit();
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        expect(figureEl.classList.contains('mu-active')).toBe(true);
+
+        captured!.insertParagraph('before');
+        captured!.insertParagraph('after');
+        expect(muya.getState().map(block => block.name)).toEqual(['paragraph', 'diagram', 'paragraph']);
+
+        captured!.remove();
+        expect(muya.getState().map(block => block.name)).toEqual(['paragraph', 'paragraph', 'paragraph']);
     });
 });
 

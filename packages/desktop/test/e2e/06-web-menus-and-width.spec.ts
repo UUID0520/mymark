@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
 import {
   type TauriAppHandle,
   attachErrorCollector,
@@ -6,16 +9,23 @@ import {
   launchTauriApp,
   mtExecuteCommand,
   mtSend,
+  removeDirWithRetry,
+  sleep,
   waitForNewPage
 } from './tauriHelpers'
 
 test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier content width', () => {
   let app: TauriAppHandle | null = null
+  let tempDir = ''
 
   test.afterEach(async() => {
     if (app) {
       await app.close()
       app = null
+    }
+    if (tempDir) {
+      await removeDirWithRetry(tempDir)
+      tempDir = ''
     }
   })
 
@@ -192,12 +202,26 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     await expect
       .poll(async() => await page.evaluate(() => document.querySelector('#editor-width')?.textContent ?? ''))
       .toContain('--editor-area-width: calc(100px + 1160px);')
+    await expect
+      .poll(async() =>
+        await page.evaluate(() =>
+          getComputedStyle(document.documentElement).getPropertyValue('--editor-area-width').trim()
+        )
+      )
+      .toBe('calc(100px + 1160px)')
 
     await popWider.click()
     await expect(popWider).toHaveAttribute('aria-checked', 'true')
     await expect
       .poll(async() => await page.evaluate(() => document.querySelector('#editor-width')?.textContent ?? ''))
       .toContain('--editor-area-width: calc(100px + 1440px);')
+    await expect
+      .poll(async() =>
+        await page.evaluate(() =>
+          getComputedStyle(document.documentElement).getPropertyValue('--editor-area-width').trim()
+        )
+      )
+      .toBe('calc(100px + 1440px)')
 
     // Preferences window mirrors the active preset and syncs changes back.
     await mtExecuteCommand(page, 'file.preferences')
@@ -229,5 +253,270 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     expect(editorErrs.consoleErrors).toEqual([])
     expect(prefErrs.pageErrors).toEqual([])
     expect(prefErrs.consoleErrors).toEqual([])
+  })
+
+  test('applies 3-tier content width, heading format toolbar positioning, and dark Mermaid contrast in dark mode', async() => {
+    const pastelFills = [
+      'rgb(255, 240, 230)',
+      'rgb(230, 245, 255)',
+      'rgb(235, 255, 240)',
+      'rgb(255, 252, 230)',
+      'rgb(255, 240, 245)'
+    ]
+    const markdown = [
+      '# Intro',
+      '',
+      '### PathRequest路径请求处理流程',
+      '',
+      'Body paragraph text for spacing.',
+      '',
+      '```mermaid',
+      'sequenceDiagram',
+      '    participant A as Schedule',
+      '    participant B as PositionFenceEvaluator',
+      '    participant C as Redis',
+      `    rect ${pastelFills[0]}`,
+      '        A->>B: 位置上报 lat lon heading speed',
+      '        Note right of B: 协议解析 WGS84',
+      '    end',
+      `    rect ${pastelFills[1]}`,
+      '        B->>B: 步骤 1 前置过滤 7 项 AND 逻辑',
+      '    end',
+      `    rect ${pastelFills[2]}`,
+      '        loop 每个 held path_id',
+      '            B->>C: HGET c4c:path state',
+      '            alt 有效持有',
+      '                B-->>A: 进入围栏判定',
+      '            end',
+      '        end',
+      '    end',
+      `    rect ${pastelFills[3]}`,
+      '        B->>B: 步骤 3 围栏判定',
+      '    end',
+      `    rect ${pastelFills[4]}`,
+      '        A->>C: 记录释放日志',
+      '    end',
+      '```',
+      ''
+    ].join('\n')
+
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-dark-e2e-'))
+    const docPath = path.join(tempDir, 'dark-check.md')
+    fs.writeFileSync(docPath, markdown, 'utf8')
+
+    app = await launchTauriApp({
+      args: [docPath],
+      preferences: { language: 'zh-CN', theme: 'dark', mermaidDarkTheme: 'dark' }
+    })
+    const { page } = app
+
+    const editor = page.locator('.mu-editor')
+    await expect(editor).toBeVisible()
+    await expect(page.locator('body')).toHaveClass(/\bdark\b/)
+    await expect
+      .poll(async() => await page.evaluate(() => document.querySelector('#ag-theme')?.textContent ?? ''))
+      .toMatch(/--editorAreaWidth:\s*1000px/)
+
+    // Verify `#ag-theme` sits before `#editor-width` so dark theme defaults never override width presets.
+    const styleOrder = await page.evaluate(() => {
+      const ids = Array.from(document.head.querySelectorAll('style')).map((el) => el.id)
+      return {
+        themeIndex: ids.indexOf('ag-theme'),
+        widthIndex: ids.indexOf('editor-width')
+      }
+    })
+    expect(styleOrder.themeIndex).toBeGreaterThanOrEqual(0)
+    expect(styleOrder.widthIndex).toBeGreaterThan(styleOrder.themeIndex)
+
+    // Switch [宽, 更宽, 标准] and verify computed variable and `.mu-container` maxWidth.
+    const statsTrigger = page.locator('.document-statistics-trigger')
+    const statsPopover = page.locator('.document-statistics-popover')
+
+    await statsTrigger.hover()
+    await expect(statsPopover).toBeVisible()
+    await statsPopover.getByRole('radio', { name: '宽', exact: true }).click()
+    await expect
+      .poll(async() =>
+        await page.evaluate(() => {
+          const container = document.querySelector('.mu-container')
+          return {
+            cssVar: getComputedStyle(document.documentElement).getPropertyValue('--editor-area-width').trim(),
+            maxWidth: container ? getComputedStyle(container).maxWidth : ''
+          }
+        })
+      )
+      .toEqual({ cssVar: 'calc(100px + 1160px)', maxWidth: '1260px' })
+
+    await statsPopover.getByRole('radio', { name: '更宽' }).click()
+    await expect
+      .poll(async() =>
+        await page.evaluate(() => {
+          const container = document.querySelector('.mu-container')
+          return {
+            cssVar: getComputedStyle(document.documentElement).getPropertyValue('--editor-area-width').trim(),
+            maxWidth: container ? getComputedStyle(container).maxWidth : ''
+          }
+        })
+      )
+      .toEqual({ cssVar: 'calc(100px + 1440px)', maxWidth: '1540px' })
+
+    await statsPopover.getByRole('radio', { name: '标准' }).click()
+    await expect
+      .poll(async() =>
+        await page.evaluate(() => {
+          const container = document.querySelector('.mu-container')
+          return container ? getComputedStyle(container).maxWidth : ''
+        })
+      )
+      .toBe('1000px')
+
+    await page.mouse.move(10, 10)
+    await expect(statsPopover).toBeHidden()
+
+    // Select `PathRequest` at the start of the h3 heading and confirm the toolbar stays above it.
+    const heading = editor.locator('h3', { hasText: 'PathRequest路径请求处理流程' })
+    await heading.scrollIntoViewIfNeeded()
+    const targetGeometry = await heading.evaluate((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      let current = walker.nextNode()
+      while (current) {
+        const text = current.textContent ?? ''
+        const idx = text.indexOf('PathRequest')
+        if (idx >= 0) {
+          const range = document.createRange()
+          range.setStart(current, idx)
+          range.setEnd(current, idx + 'PathRequest'.length)
+          const r = range.getBoundingClientRect()
+          const hr = el.getBoundingClientRect()
+          return {
+            startX: r.left + 2,
+            endX: r.right - 2,
+            y: r.top + r.height / 2,
+            headingTop: hr.top
+          }
+        }
+        current = walker.nextNode()
+      }
+      return null
+    })
+    expect(targetGeometry).not.toBeNull()
+    if (!targetGeometry) throw new Error('Expected PathRequest heading geometry')
+
+    await page.mouse.move(targetGeometry.startX, targetGeometry.y)
+    await page.mouse.down()
+    await page.mouse.move(targetGeometry.endX, targetGeometry.y, { steps: 6 })
+    await page.mouse.up()
+    await sleep(300)
+
+    const toolbarMetrics = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('.mu-float-wrapper.mu-format-picker-container')
+      if (!el) return null
+      const rect = el.getBoundingClientRect()
+      return {
+        opacity: getComputedStyle(el).opacity,
+        top: rect.top,
+        left: rect.left,
+        bottom: rect.bottom
+      }
+    })
+    expect(toolbarMetrics).not.toBeNull()
+    if (!toolbarMetrics) throw new Error('Expected inline format toolbar metrics')
+    expect(toolbarMetrics.opacity).toBe('1')
+    expect(toolbarMetrics.left).toBeGreaterThan(50)
+    expect(toolbarMetrics.top).toBeGreaterThan(20)
+    expect(toolbarMetrics.bottom).toBeLessThanOrEqual(targetGeometry.headingTop + 8)
+    expect(targetGeometry.headingTop - toolbarMetrics.bottom).toBeLessThan(40)
+
+    // Verify dark-mode Mermaid sequenceDiagram adapts pastel rect fills and boosts text/line contrast.
+    const diagramPreview = editor.locator('.mu-diagram-preview')
+    await diagramPreview.scrollIntoViewIfNeeded()
+    await expect(diagramPreview.locator('svg rect.rect')).toHaveCount(5, { timeout: 20_000 })
+
+    const mermaidMetrics = await diagramPreview.evaluate((previewEl) => {
+      const svg = previewEl.querySelector('svg')
+      if (!svg) throw new Error('Expected rendered Mermaid SVG inside diagram preview')
+      const rects = Array.from(svg.querySelectorAll('rect.rect')).map((rect) => ({
+        fill: rect.getAttribute('fill'),
+        stroke: rect.getAttribute('stroke')
+      }))
+      const readFill = (selector: string): string | null => {
+        const el = svg.querySelector(selector)
+        return el ? getComputedStyle(el).fill : null
+      }
+      const readStroke = (selector: string): string | null => {
+        const el = svg.querySelector(selector)
+        return el ? getComputedStyle(el).stroke : null
+      }
+      return {
+        rects,
+        messageTextFill: readFill('.messageText'),
+        loopTextFill: readFill('.loopText'),
+        actorTextFill: readFill('text.actor'),
+        noteTextFill: readFill('.noteText'),
+        messageLineStroke: readStroke('.messageLine0')
+      }
+    })
+
+    const rectFills = mermaidMetrics.rects.map((r) => r.fill)
+    expect(new Set(rectFills).size).toBe(5)
+    for (const fill of rectFills) {
+      expect(pastelFills).not.toContain(fill)
+    }
+    for (const rect of mermaidMetrics.rects) {
+      expect(rect.stroke).toBe('rgba(255, 255, 255, 0.14)')
+    }
+    expect(mermaidMetrics.messageTextFill).toBe('rgb(230, 237, 243)')
+    expect(mermaidMetrics.loopTextFill).toBe('rgb(230, 237, 243)')
+    expect(mermaidMetrics.actorTextFill).toBe('rgb(240, 246, 252)')
+    expect(mermaidMetrics.noteTextFill).toBe('rgb(240, 246, 252)')
+    expect(mermaidMetrics.messageLineStroke).toBe('rgb(203, 213, 225)')
+
+    // 1) Left-clicking a rendered diagram opens MediaViewer without switching to source code.
+    const diagramBlock = editor.locator('figure.mu-diagram-block')
+    await expect(diagramBlock).not.toHaveClass(/\bmu-active\b/)
+    await diagramPreview.click()
+    const mediaViewer = page.locator('.image-viewer')
+    await expect(mediaViewer).toBeVisible()
+    await expect(mediaViewer.locator('.media-viewer-stage svg')).toHaveCount(1)
+    await expect(diagramBlock).not.toHaveClass(/\bmu-active\b/)
+    await page.keyboard.press('Escape')
+    await expect(mediaViewer).toBeHidden()
+    await expect(diagramBlock).not.toHaveClass(/\bmu-active\b/)
+
+    // 2) Right-click menu -> 编辑图表 switches to diagram source code.
+    await diagramPreview.click({ button: 'right' })
+    const diagramMenu = page.locator('.web-menu-panel[data-depth="0"]')
+    await expect(diagramMenu).toBeVisible()
+    await expect(diagramMenu).toContainText('编辑图表')
+    await expect(diagramMenu).toContainText('查看图表')
+    await expect(diagramMenu).toContainText('删除图表')
+    await diagramMenu.locator('.web-menu-item', { hasText: '编辑图表' }).click()
+    await expect(diagramBlock).toHaveClass(/\bmu-active\b/)
+    await expect(diagramBlock.locator('pre.mu-diagram-container')).toBeVisible()
+
+    // 3) Exit edit mode, then hover toolbar Edit button switches to diagram source code.
+    await heading.scrollIntoViewIfNeeded()
+    await heading.click()
+    await expect(diagramBlock).not.toHaveClass(/\bmu-active\b/)
+    await diagramPreview.scrollIntoViewIfNeeded()
+    const blockBox = await diagramBlock.boundingBox()
+    expect(blockBox).not.toBeNull()
+    if (!blockBox) throw new Error('Expected bounding box for diagram block')
+    await page.mouse.move(blockBox.x + blockBox.width / 2, blockBox.y + blockBox.height / 2)
+    await expect
+      .poll(async() =>
+        await page.evaluate(() => {
+          const wrapper = document.querySelector<HTMLElement>('.mu-float-wrapper.mu-preview-tools-container')
+          return wrapper ? getComputedStyle(wrapper).opacity : '0'
+        })
+      )
+      .toBe('1')
+    await page.locator('.mu-preview-tools li.item.edit').click()
+    await expect(diagramBlock).toHaveClass(/\bmu-active\b/)
+    await expect(diagramBlock.locator('pre.mu-diagram-container')).toBeVisible()
+
+    const editorErrs = getUnexpectedErrors(app.errors)
+    expect(editorErrs.pageErrors).toEqual([])
+    expect(editorErrs.consoleErrors).toEqual([])
   })
 })

@@ -42,6 +42,12 @@ const fill = async(input: HTMLInputElement, text: string): Promise<void> => {
   await settle()
 }
 
+const requireElement = <T extends Element>(root: ParentNode, selector: string): T => {
+  const el = root.querySelector<T>(selector)
+  if (!el) throw new Error(`Missing element matching ${selector}`)
+  return el
+}
+
 const enter = async(input: HTMLInputElement): Promise<void> => {
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
   await settle()
@@ -53,7 +59,7 @@ it('adds and removes tags without splitting glob commas or trimming filename whi
     preferences: patch as UserPreferences
   }))
   const { root, value } = mount(['*.tmp', '**/{drafts,archive}/**'], update)
-  const input = root.querySelector<HTMLInputElement>('input')!
+  const input = requireElement<HTMLInputElement>(root, 'input')
   await fill(input, ' leading space.md ')
   await enter(input)
   expect(value.value).toEqual(['*.tmp', '**/{drafts,archive}/**', ' leading space.md '])
@@ -62,7 +68,7 @@ it('adds and removes tags without splitting glob commas or trimming filename whi
   await enter(input)
   expect(value.value.at(-1)).toBe('**/{cache,backup}/**')
   for (let index = 0; index < 4; index++) {
-    root.querySelector<HTMLButtonElement>('.el-tag__close')!.click()
+    requireElement<HTMLButtonElement>(root, '.el-tag__close').click()
     await settle()
   }
   expect(value.value).toEqual([])
@@ -73,13 +79,13 @@ it('keeps confirmed rules and shows an error when saving a tag fails', async() =
     status: 'failed', reason: 'storage-unavailable'
   }))
   const { root, value } = mount(['original'], update)
-  const input = root.querySelector<HTMLInputElement>('input')!
+  const input = requireElement<HTMLInputElement>(root, 'input')
   await fill(input, '**/{cache,backup}/**')
   await enter(input)
   expect(value.value).toEqual(['original'])
   expect(root.querySelector('.el-tag__content')?.textContent).toBe('original')
   expect(root.querySelector('[role="alert"]')?.textContent).toContain('Could not save')
-  root.querySelector<HTMLButtonElement>('.el-tag__close')!.click()
+  requireElement<HTMLButtonElement>(root, '.el-tag__close').click()
   await settle()
   expect(value.value).toEqual(['original'])
   expect(root.querySelector('.el-tag__content')?.textContent).toBe('original')

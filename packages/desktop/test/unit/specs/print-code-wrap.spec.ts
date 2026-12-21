@@ -55,10 +55,12 @@ const renderPrintContainer = async(markdown: string): Promise<Element> => {
   const html = await exportStyledHTML(NO_MUYA, markdown, {})
   const article = /<article class="markdown-body">[\s\S]*<\/article>/.exec(html)
   expect(article).not.toBeNull()
-  await new MarkdownPrint().renderMarkdown(article![0])
+  if (!article) throw new Error('Expected rendered markdown-body article')
+  await new MarkdownPrint().renderMarkdown(article[0])
   const code = document.querySelector('article.print-container pre code')
   expect(code).not.toBeNull()
-  return code!
+  if (!code) throw new Error('Expected code element in print container')
+  return code
 }
 
 describe('PDF / print — long lines in code blocks wrap (#5307)', () => {

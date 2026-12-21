@@ -1,3 +1,5 @@
+import type { VirtualElement } from '@floating-ui/dom';
+import type Format from '../../../block/base/format';
 import type { Token } from '../../../inline/model/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -145,5 +147,67 @@ describe('inlineFormatToolbar self-syncs its highlight on selection-change', () 
 
         emitSelectionChange(muya, [{ type: 'strong' }], { isSelectionInSameBlock: false });
         expect(toolbar.status).toBe(false);
+    });
+
+    it('reads the live connected heading range after inlineEngine.patch replaces the DOM', () => {
+        const headingText = '### PathRequest路径请求处理流程';
+        const muya = bootMuya(`${headingText}\n`);
+        const toolbar = new InlineFormatToolbar(muya);
+        const show = vi.spyOn(toolbar, 'show');
+        const zeroRect = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) } as DOMRect;
+        const liveRect = { x: 480, y: 320, left: 480, top: 320, right: 600, bottom: 348, width: 120, height: 28, toJSON: () => ({}) } as DOMRect;
+        const rectSpy = vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
+            return this.startContainer.isConnected && !this.collapsed ? liveRect : zeroRect;
+        });
+
+        try {
+            const headingContent = muya.editor.scrollPage!.firstContentInDescendant() as Format;
+            headingContent.setCursor(4, 15, true);
+            expect(show).toHaveBeenCalledTimes(1);
+            const reference = show.mock.calls[0][0] as VirtualElement;
+
+            // Simulate Format.clickHandler re-rendering via innerHTML and restoring the same selection offsets.
+            headingContent.update();
+            headingContent.setCursor(4, 15, false);
+            expect(show).toHaveBeenCalledTimes(1);
+
+            const rectAfterPatch = reference.getBoundingClientRect();
+            expect(rectAfterPatch.top).toBe(320);
+            expect(rectAfterPatch.left).toBe(480);
+            expect(rectAfterPatch.width).toBe(120);
+            expect(rectAfterPatch.height).toBe(28);
+        }
+        finally {
+            rectSpy.mockRestore();
+        }
+    });
+
+    it('falls back to the last valid rect when the live selection is momentarily collapsed or detached', () => {
+        const headingText = '### PathRequest路径请求处理流程';
+        const muya = bootMuya(`${headingText}\n`);
+        const toolbar = new InlineFormatToolbar(muya);
+        const show = vi.spyOn(toolbar, 'show');
+        const zeroRect = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) } as DOMRect;
+        const liveRect = { x: 480, y: 320, left: 480, top: 320, right: 600, bottom: 348, width: 120, height: 28, toJSON: () => ({}) } as DOMRect;
+        const rectSpy = vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
+            return this.startContainer.isConnected && !this.collapsed ? liveRect : zeroRect;
+        });
+
+        try {
+            const headingContent = muya.editor.scrollPage!.firstContentInDescendant() as Format;
+            headingContent.setCursor(4, 15, true);
+            expect(show).toHaveBeenCalledTimes(1);
+            const reference = show.mock.calls[0][0] as VirtualElement;
+
+            document.getSelection()?.removeAllRanges();
+            const fallbackRect = reference.getBoundingClientRect();
+            expect(fallbackRect.top).toBe(320);
+            expect(fallbackRect.left).toBe(480);
+            expect(fallbackRect.width).toBe(120);
+            expect(fallbackRect.height).toBe(28);
+        }
+        finally {
+            rectSpy.mockRestore();
+        }
     });
 });

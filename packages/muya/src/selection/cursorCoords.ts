@@ -1,5 +1,11 @@
 import { isElement } from '../utils';
 
+export function isUsableRect(
+    rect: Pick<DOMRectReadOnly, 'width' | 'height' | 'top' | 'left'> | null | undefined,
+): rect is DOMRectReadOnly {
+    return Boolean(rect && (rect.width > 0 || rect.height > 0 || rect.top !== 0 || rect.left !== 0));
+}
+
 export function getCursorCoords(preferEnd = false): DOMRect | null {
     const sel = document.getSelection();
     let range;

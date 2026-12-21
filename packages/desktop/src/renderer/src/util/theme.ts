@@ -21,7 +21,18 @@ const getEmojiPickerPatch = (): string => {
     : ''
 }
 
+const EDITOR_WIDTH_STYLE_ID = 'editor-width'
+const CUSTOM_STYLE_ID = 'custom-styles'
+
 let themeRequestId = 0
+
+const getHeadChild = (id: string): HTMLStyleElement | null => {
+  const el = document.querySelector(`#${id}`) as HTMLStyleElement | null
+  return el && el.parentElement === document.head ? el : null
+}
+
+const isPrecedingInDocument = (target: Node, reference: Node): boolean =>
+  Boolean(reference.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_PRECEDING)
 
 export const addThemeStyle = (theme: string): void => {
   const requestId = ++themeRequestId
@@ -32,7 +43,17 @@ export const addThemeStyle = (theme: string): void => {
   if (!themeStyleEle) {
     themeStyleEle = document.createElement('style')
     themeStyleEle.id = THEME_STYLE_ID
-    document.head.appendChild(themeStyleEle)
+    const anchor = getHeadChild(EDITOR_WIDTH_STYLE_ID) ?? getHeadChild(CUSTOM_STYLE_ID)
+    if (anchor) {
+      document.head.insertBefore(themeStyleEle, anchor)
+    } else {
+      document.head.appendChild(themeStyleEle)
+    }
+  } else {
+    const widthStyleEle = getHeadChild(EDITOR_WIDTH_STYLE_ID)
+    if (widthStyleEle && isPrecedingInDocument(widthStyleEle, themeStyleEle)) {
+      themeStyleEle.after(widthStyleEle)
+    }
   }
 
   if (theme === 'light') {
@@ -72,7 +93,6 @@ export const addThemeStyle = (theme: string): void => {
 }
 
 export const setEditorWidth = (value: string): void => {
-  const EDITOR_WIDTH_STYLE_ID = 'editor-width'
   let result = ''
   if (value && /^[0-9]+(?:ch|px|%)$/.test(value)) {
     // Include 100px horizontal padding; both editor modes consume distinct width variables.
@@ -83,7 +103,18 @@ export const setEditorWidth = (value: string): void => {
   if (!styleEle) {
     styleEle = document.createElement('style')
     styleEle.setAttribute('id', EDITOR_WIDTH_STYLE_ID)
-    document.head.appendChild(styleEle)
+    const customStyleEle = getHeadChild(CUSTOM_STYLE_ID)
+    if (customStyleEle) {
+      document.head.insertBefore(styleEle, customStyleEle)
+    } else {
+      document.head.appendChild(styleEle)
+    }
+  }
+
+  // Keep `#editor-width` after `#ag-theme` so non-light themes' 1000px fallback cannot override user presets.
+  const themeStyleEle = getHeadChild(THEME_STYLE_ID)
+  if (themeStyleEle && isPrecedingInDocument(styleEle, themeStyleEle)) {
+    themeStyleEle.after(styleEle)
   }
 
   styleEle.innerHTML = result
@@ -131,14 +162,14 @@ export interface CustomStyleOptions {
 export const addCustomStyle = (options: CustomStyleOptions): void => {
   const { customCss } = options
   if (!customCss) {
-    document.querySelector('#custom-styles')?.remove()
+    document.querySelector(`#${CUSTOM_STYLE_ID}`)?.remove()
     return
   }
 
-  let customStyleEle = document.querySelector('#custom-styles') as HTMLStyleElement | null
+  let customStyleEle = document.querySelector(`#${CUSTOM_STYLE_ID}`) as HTMLStyleElement | null
   if (!customStyleEle) {
     customStyleEle = document.createElement('style')
-    customStyleEle.id = 'custom-styles'
+    customStyleEle.id = CUSTOM_STYLE_ID
     document.head.appendChild(customStyleEle)
   }
   customStyleEle.innerHTML = customCss

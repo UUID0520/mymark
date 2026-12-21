@@ -65,7 +65,9 @@ describe('exportStyledHTML — wrapper parity', () => {
 
     expect((out.match(/<body>/g) || []).length).toBe(1)
     expect((out.match(/<\/body>/g) || []).length).toBe(1)
-    const body = /<body>([\s\S]*)<\/body>/.exec(out)![1]
+    const bodyMatch = /<body>([\s\S]*)<\/body>/.exec(out)
+    expect(bodyMatch).not.toBeNull()
+    const body = bodyMatch?.[1] ?? ''
     expect(body).toContain('<article class="markdown-body">')
     expect(body).not.toContain('<body>')
   })
@@ -241,7 +243,9 @@ describe('exportStyledHTML — header/footer assembly', () => {
 
     expect(out).not.toContain('page-container')
     expect(out).not.toContain('page-footer')
-    const body = /<body>([\s\S]*)<\/body>/.exec(out)![1]
+    const bodyMatch = /<body>([\s\S]*)<\/body>/.exec(out)
+    expect(bodyMatch).not.toBeNull()
+    const body = bodyMatch?.[1] ?? ''
     expect(body.trim()).toMatch(/^<article class="markdown-body">/)
   })
 

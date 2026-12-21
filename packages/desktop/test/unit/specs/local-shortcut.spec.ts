@@ -35,6 +35,14 @@ const input = (overrides: Partial<KeyboardInput> = {}): KeyboardInput => ({
   ...overrides
 })
 
+const normalizeRequired = (mapper: KeyboardMapper, overrides: Partial<KeyboardInput>) => {
+  const normalized = mapper.normalize(input(overrides))
+  if (!normalized) {
+    throw new Error(`Expected normalized key event for key=${overrides.key ?? ''} code=${overrides.code ?? ''}`)
+  }
+  return normalized
+}
+
 describe.each(['darwin', 'win32', 'linux'])('shared recording and matching on %s', (platform) => {
   const primary = platform === 'darwin' ? 'Command' : 'Ctrl'
   const flags = platform === 'darwin' ? { metaKey: true } : { ctrlKey: true }
@@ -53,7 +61,7 @@ describe.each(['darwin', 'win32', 'linux'])('shared recording and matching on %s
           Minus: { value: 'ß', withShift: '?' }
         }
       )
-      const event = mapper.normalize(input({ ...flags, key, code: 'Minus', shiftKey: true }))!
+      const event = normalizeRequired(mapper, { ...flags, key, code: 'Minus', shiftKey: true })
       const literal = toKeyEvent(`${primary}+?`, platform)
       const recorded = acceleratorFromKeyEvent(event, platform)
       expect(equalKeyEvents(event, literal)).toBe(true)
@@ -67,7 +75,7 @@ describe.each(['darwin', 'win32', 'linux'])('shared recording and matching on %s
       ).toBe(true)
       expect(
         equalKeyEvents(
-          mapper.normalize(input({ ...flags, key: 'A', code: 'KeyA', shiftKey: true }))!,
+          normalizeRequired(mapper, { ...flags, key: 'A', code: 'KeyA', shiftKey: true }),
           toKeyEvent(`${primary}+A`, platform)
         )
       ).toBe(false)
@@ -108,14 +116,14 @@ describe.each(['darwin', 'win32', 'linux'])('shared recording and matching on %s
     ['=', 'Equal']
   ])('keeps shifted %s distinct from the unshifted key', (key, code) => {
     const mapper = new KeyboardMapper(platform)
-    const event = mapper.normalize(input({ ...flags, key, code, shiftKey: true }))!
+    const event = normalizeRequired(mapper, { ...flags, key, code, shiftKey: true })
     const recorded = acceleratorFromKeyEvent(event, platform)
     expect(isValidAccelerator(recorded, platform)).toBe(true)
     expect(equalKeyEvents(event, toKeyEvent(`${primary}+Shift+${key}`, platform))).toBe(true)
     expect(equalKeyEvents(event, toKeyEvent(`${primary}+${key}`, platform))).toBe(false)
     expect(
       equalKeyEvents(
-        mapper.normalize(input({ ...flags, key, code }))!,
+        normalizeRequired(mapper, { ...flags, key, code }),
         toKeyEvent(recorded, platform)
       )
     ).toBe(false)
@@ -128,19 +136,19 @@ describe.each(['darwin', 'win32', 'linux'])('shared recording and matching on %s
     ).toBe('&')
     expect(
       equalKeyEvents(
-        mapper.normalize(input({ ...flags, key: 'B', code: 'KeyB', shiftKey: true }))!,
+        normalizeRequired(mapper, { ...flags, key: 'B', code: 'KeyB', shiftKey: true }),
         toKeyEvent(`${primary}+Shift+B`, platform)
       )
     ).toBe(true)
     expect(
       equalKeyEvents(
-        mapper.normalize(input({ ...flags, key: 'B', code: 'KeyB' }))!,
+        normalizeRequired(mapper, { ...flags, key: 'B', code: 'KeyB' }),
         toKeyEvent(`${primary}+B`, platform)
       )
     ).toBe(true)
     expect(
       equalKeyEvents(
-        mapper.normalize(input({ ...flags, key: 'F12', code: 'F12', shiftKey: true }))!,
+        normalizeRequired(mapper, { ...flags, key: 'F12', code: 'F12', shiftKey: true }),
         toKeyEvent(`${primary}+Shift+F12`, platform)
       )
     ).toBe(true)
@@ -154,7 +162,7 @@ describe.each(['darwin', 'win32', 'linux'])('shared recording and matching on %s
     'records shifted symbol %s as an explicit chord and retains literal bindings',
     (symbol, base, code) => {
       const mapper = new KeyboardMapper(platform)
-      const event = mapper.normalize(input({ ...flags, key: symbol, code, shiftKey: true }))!
+      const event = normalizeRequired(mapper, { ...flags, key: symbol, code, shiftKey: true })
       const recorded = toKeyEvent(acceleratorFromKeyEvent(event, platform), platform)
       expect(equalKeyEvents(event, toKeyEvent(`${primary}+Shift+${base}`, platform))).toBe(true)
       expect(
@@ -173,7 +181,7 @@ describe.each(['darwin', 'win32', 'linux'])('shared recording and matching on %s
     mapper.setKeyboardLayout({ id: 'cyrillic' }, { KeyA: { value: 'ф' }, KeyC: { value: 'с' } })
     expect(
       equalKeyEvents(
-        mapper.normalize(input({ ...flags, key: 'с', code: 'KeyC' }))!,
+        normalizeRequired(mapper, { ...flags, key: 'с', code: 'KeyC' }),
         toKeyEvent(`${primary}+C`, platform)
       )
     ).toBe(true)
@@ -204,20 +212,18 @@ it('retains Windows AltGr ASCII text and maps macOS Option shortcuts with primar
     { name: 'international' },
     { KeyQ: { value: 'q', withShift: 'Q', withAltGr: '@' } }
   )
-  const text = windows.normalize(
-    input({
-      key: '@',
-      code: 'KeyQ',
-      ctrlKey: true,
-      altKey: true,
-      getModifierState: (name) => name === 'AltGraph'
-    })
-  )!
+  const text = normalizeRequired(windows, {
+    key: '@',
+    code: 'KeyQ',
+    ctrlKey: true,
+    altKey: true,
+    getModifierState: (name) => name === 'AltGraph'
+  })
   expect(text).toMatchObject({ key: '@', ctrl: false, alt: false })
   const mac = new KeyboardMapper('darwin')
   expect(
     equalKeyEvents(
-      mac.normalize(input({ key: 'π', code: 'KeyP', metaKey: true, altKey: true }))!,
+      normalizeRequired(mac, { key: 'π', code: 'KeyP', metaKey: true, altKey: true }),
       toKeyEvent('Command+Option+P', 'darwin')
     )
   ).toBe(true)
@@ -227,7 +233,7 @@ it('retains Windows AltGr ASCII text and maps macOS Option shortcuts with primar
   )
   expect(
     equalKeyEvents(
-      mac.normalize(input({ key: 'j', code: 'KeyC', metaKey: true }))!,
+      normalizeRequired(mac, { key: 'j', code: 'KeyC', metaKey: true }),
       toKeyEvent('Command+C', 'darwin')
     )
   ).toBe(true)
@@ -256,17 +262,15 @@ it.each(['darwin', 'win32'])(
       }
     )
     const primary = platform === 'darwin' ? 'Command' : 'Ctrl'
-    const event = mapper.normalize(
-      input({
-        key: 'Dead',
-        code: 'BracketLeft',
-        shiftKey: true,
-        altKey: true,
-        ctrlKey: platform === 'win32',
-        metaKey: platform === 'darwin',
-        getModifierState: (modifier) => modifier === 'AltGraph'
-      })
-    )!
+    const event = normalizeRequired(mapper, {
+      key: 'Dead',
+      code: 'BracketLeft',
+      shiftKey: true,
+      altKey: true,
+      ctrlKey: platform === 'win32',
+      metaKey: platform === 'darwin',
+      getModifierState: (modifier) => modifier === 'AltGraph'
+    })
     expect(equalKeyEvents(event, toKeyEvent(`${primary}+Alt+{`, platform))).toBe(true)
   }
 )

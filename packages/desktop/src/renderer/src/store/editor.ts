@@ -870,7 +870,7 @@ export const useEditorStore = defineStore('editor', {
         const item = arr.splice(from, 1)
         if (item.length === 0) return false
 
-        arr.splice(to, 0, item[0]!)
+        arr.splice(to, 0, ...item)
         return arr.length === len
       }
 

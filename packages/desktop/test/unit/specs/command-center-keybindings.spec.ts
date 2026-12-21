@@ -44,6 +44,18 @@ beforeEach(() => {
   })
 })
 
+const getIpcHandler = (channel: string) => {
+  const handler = mocks.ipc.get(channel)
+  if (!handler) throw new Error(`Missing IPC handler for ${channel}`)
+  return handler
+}
+
+const getBusHandler = (event: string) => {
+  const handler = mocks.bus.get(event)
+  if (!handler) throw new Error(`Missing bus handler for ${event}`)
+  return handler
+}
+
 describe('command-center active keybindings', () => {
   it('subscribes before async descriptions load and applies the early snapshot', async() => {
     let finish!: (commands: Array<{ id: string; description: string }>) => void
@@ -54,7 +66,7 @@ describe('command-center active keybindings', () => {
     )
     const store = useCommandCenterStore()
     const initialization = store.LISTEN_COMMAND_CENTER_BUS()
-    mocks.ipc.get('mt::keybindings-response')!(undefined, { 'format.strong': 'Command+Shift+B' })
+    getIpcHandler('mt::keybindings-response')(undefined, { 'format.strong': 'Command+Shift+B' })
     expect(mocks.send).toHaveBeenCalledWith('mt::request-keybindings')
     finish([{ id: 'format.strong', description: 'Bold' }])
     await initialization
@@ -78,7 +90,7 @@ describe('command-center active keybindings', () => {
     await store.LISTEN_COMMAND_CENTER_BUS()
     store.UPDATE_KEYBINDINGS({ 'format.strong': 'F8', 'custom.command': 'F9' })
     store.REGISTER_COMMAND({ id: 'custom.command', description: 'Custom' })
-    await mocks.bus.get('language-changed')!()
+    await getBusHandler('language-changed')()
     expect(
       store.rootCommand.subcommands.find((entry) => entry.id === 'format.strong')?.shortcut
     ).toEqual(['F8'])
@@ -103,7 +115,7 @@ describe('command-center active keybindings', () => {
     store.REGISTER_COMMAND({ id: 'file.change-encoding', description: 'Change Encoding' })
     store.REGISTER_COMMAND({ id: 'custom.command', description: 'Custom description' })
     language = 'zh'
-    await mocks.bus.get('language-changed')!()
+    await getBusHandler('language-changed')()
     const commands = store.rootCommand.subcommands
     expect(commands.find((entry) => entry.id === 'file.quick-open')).toMatchObject({
       description: '快速打开',
@@ -117,10 +129,10 @@ describe('command-center active keybindings', () => {
     expect(commands.find((entry) => entry.id === 'custom.command')?.description).toBe(
       'Custom description'
     )
-    mocks.bus.get('cmd::execute')!('file.quick-open')
+    getBusHandler('cmd::execute')('file.quick-open')
     expect(execute).toHaveBeenCalledOnce()
     language = 'en'
-    await mocks.bus.get('language-changed')!()
+    await getBusHandler('language-changed')()
     expect(commands.find((entry) => entry.id === 'file.quick-open')?.description).toBe('Quick Open')
   })
 })

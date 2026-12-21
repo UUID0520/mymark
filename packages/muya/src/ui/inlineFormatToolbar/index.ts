@@ -1,12 +1,13 @@
 import type { VNode } from 'snabbdom';
 import type { Muya } from '../../index';
 import type { Token } from '../../inline/model/types';
-import type { TSelection, TSelectionState } from '../../selection/types';
+import type { TSelection, TSelectionCoords, TSelectionState } from '../../selection/types';
 import type { ColorFormatType, IColorStyle } from '../../utils/colorSpan';
 import type { IBaseOptions, IKeyboardShortcutOptions } from '../types';
 
 import type { FormatToolIcon, IColorSection, IColorSwatch } from './config';
 import Format from '../../block/base/format';
+import { isUsableRect } from '../../selection/cursorCoords';
 import { copySelectionState, createTextSelectionState, equalSelections } from '../../selection/state';
 import { SelectionType } from '../../selection/types';
 import { isKeyboardEvent } from '../../utils';
@@ -160,6 +161,26 @@ export class InlineFormatToolbar extends BaseFloat {
             && !this.muya.domNode.contains(focused) && !this.container?.contains(focused);
     }
 
+    private _readLiveSelectionRect(block: Format): DOMRectReadOnly | null {
+        const live = document.getSelection();
+        if (!live || live.rangeCount === 0)
+            return null;
+        const liveRange = live.getRangeAt(0);
+        const domNode = block.domNode;
+        if (
+            liveRange.collapsed
+            || !domNode
+            || !liveRange.startContainer.isConnected
+            || !liveRange.endContainer.isConnected
+            || !domNode.contains(liveRange.startContainer)
+            || !domNode.contains(liveRange.endContainer)
+        ) {
+            return null;
+        }
+        const rect = liveRange.getBoundingClientRect();
+        return isUsableRect(rect) ? rect : null;
+    }
+
     private _syncSelection(selection: TSelection | null) {
         if (selection?.kind !== SelectionType.TEXT) {
             this._searchSelection = null;
@@ -181,11 +202,20 @@ export class InlineFormatToolbar extends BaseFloat {
         }
         this._block = anchorBlock;
         this._formats = [...formats];
-        const native = document.getSelection();
-        const range = native?.rangeCount ? native.getRangeAt(0).cloneRange() : null;
+        // Read the live connected selection on every position pass: click/format re-renders
+        // via `inlineEngine.patch` (`innerHTML`), detaching snapshotted Ranges to (0, 0, 0, 0).
+        let lastValidRect: TSelectionCoords = this._readLiveSelectionRect(anchorBlock) ?? selectionCoords;
         this._render();
         this.show({
-            getBoundingClientRect: () => range?.getBoundingClientRect() ?? selectionCoords,
+            contextElement: anchorBlock.domNode ?? undefined,
+            getBoundingClientRect: () => {
+                const liveRect = this._readLiveSelectionRect(anchorBlock);
+                if (liveRect) {
+                    lastValidRect = liveRect;
+                    return liveRect;
+                }
+                return lastValidRect;
+            },
         });
     }
 

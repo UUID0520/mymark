@@ -189,6 +189,11 @@
     "changeLanguage": "Change Language...",
     "addToDictionary": "Add to Dictionary",
     "editDictionary": "Edit Dictionary...",
+    "diagram": {
+      "edit": "Edit Diagram",
+      "view": "View Diagram",
+      "delete": "Delete Diagram"
+    },
     "sideBar": {
       "newFile": "New File",
       "newDirectory": "New Directory",

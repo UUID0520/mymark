@@ -1,3 +1,4 @@
+export type { IDiagramContextMenuPayload } from './block/extra/diagram/diagramPreview';
 export type { IHeadingFoldState } from './block/folding';
 export type { IClipboardImageCopy } from './clipboard/image';
 export type { ISerializedHistory } from './history';

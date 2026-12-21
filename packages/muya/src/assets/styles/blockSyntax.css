@@ -957,6 +957,10 @@ figure.mu-diagram-block div.mu-diagram-preview {
     text-align: center;
 }
 
+figure.mu-diagram-block .mu-diagram-preview[role='img'] {
+    cursor: zoom-in;
+}
+
 figure.mu-math-block div.mu-math-preview > svg {
     width: 100%;
 }

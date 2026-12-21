@@ -1,5 +1,6 @@
 import type { Mermaid, MermaidConfig } from 'mermaid';
 import loadRenderer from './index';
+import { adaptDarkMermaidSvg } from './mermaidDarkContrast';
 
 let renderCount = 0;
 let renderQueue: Promise<void> = Promise.resolve();
@@ -47,8 +48,10 @@ export function renderMermaid({ target, theme, code }: IMermaidRenderOptions): P
             theme: theme as MermaidConfig['theme'],
         });
 
+        const sourceCode = code ?? target.textContent ?? undefined;
         if (code === undefined) {
             await mermaid.run({ nodes: [target] });
+            adaptDarkMermaidSvg(target, theme, sourceCode);
             return;
         }
 
@@ -60,6 +63,7 @@ export function renderMermaid({ target, theme, code }: IMermaidRenderOptions): P
             target,
         );
         target.innerHTML = svg;
+        adaptDarkMermaidSvg(target, theme, sourceCode);
         bindFunctions?.(target);
     });
     renderQueue = result.catch(() => {});

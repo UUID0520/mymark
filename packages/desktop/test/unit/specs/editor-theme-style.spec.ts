@@ -9,8 +9,8 @@ vi.hoisted(() => {
   w.window.path ??= { sep: '/' }
 })
 
-import { addCommonStyle, setEditorWidth } from '@/util/theme'
-import { COMMON_STYLE_ID, DEFAULT_CODE_FONT_FAMILY } from '@/config'
+import { addCommonStyle, addCustomStyle, addThemeStyle, setEditorWidth } from '@/util/theme'
+import { COMMON_STYLE_ID, DEFAULT_CODE_FONT_FAMILY, THEME_STYLE_ID } from '@/config'
 
 const styleHtml = (id: string) =>
   (document.querySelector(`#${id}`) as HTMLStyleElement | null)?.innerHTML ?? ''
@@ -121,6 +121,40 @@ describe('theme.ts style injection helpers', () => {
 
       expect(styleCount(WIDTH_STYLE_ID)).toBe(1)
       expect(styleHtml(WIDTH_STYLE_ID)).toBe('')
+    })
+
+    it('keeps #ag-theme before #editor-width when width is applied before theme', () => {
+      setEditorWidth('1440px')
+      addThemeStyle('dark')
+
+      const order = Array.from(document.head.querySelectorAll('style')).map((el) => el.id)
+      expect(order.indexOf(THEME_STYLE_ID)).toBeGreaterThanOrEqual(0)
+      expect(order.indexOf(WIDTH_STYLE_ID)).toBeGreaterThan(order.indexOf(THEME_STYLE_ID))
+    })
+
+    it('moves #editor-width after #ag-theme when it already preceded the theme sheet', () => {
+      const widthEl = document.createElement('style')
+      widthEl.id = WIDTH_STYLE_ID
+      document.head.appendChild(widthEl)
+      const themeEl = document.createElement('style')
+      themeEl.id = THEME_STYLE_ID
+      themeEl.innerHTML =
+        ':root { --editorAreaWidth: 1000px; --editor-area-width: var(--editorAreaWidth); }'
+      document.head.appendChild(themeEl)
+
+      setEditorWidth('1160px')
+
+      const order = Array.from(document.head.querySelectorAll('style')).map((el) => el.id)
+      expect(order.indexOf(WIDTH_STYLE_ID)).toBeGreaterThan(order.indexOf(THEME_STYLE_ID))
+    })
+
+    it('keeps #custom-styles after #editor-width and #ag-theme', () => {
+      addCustomStyle({ customCss: ':root { --custom: 1; }' })
+      setEditorWidth('1440px')
+      addThemeStyle('light')
+
+      const order = Array.from(document.head.querySelectorAll('style')).map((el) => el.id)
+      expect(order).toEqual([THEME_STYLE_ID, WIDTH_STYLE_ID, 'custom-styles'])
     })
   })
 })

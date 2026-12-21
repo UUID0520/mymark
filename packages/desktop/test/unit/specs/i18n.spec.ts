@@ -43,18 +43,19 @@ describe('common/i18n matchSupportedLanguage (en & zh-CN)', () => {
 })
 
 describe('renderer i18n language loading', () => {
+  let loadTranslations: Mock
+
   beforeEach(() => {
     vi.resetModules()
-    win.i18nUtils = {
-      loadTranslations: vi.fn((locale: string) => ({
-        locale,
-        menu: {
-          file: {
-            file: 'File'
-          }
+    loadTranslations = vi.fn((locale: string) => ({
+      locale,
+      menu: {
+        file: {
+          file: 'File'
         }
-      }))
-    }
+      }
+    }))
+    win.i18nUtils = { loadTranslations }
   })
 
   afterEach(() => {
@@ -66,7 +67,7 @@ describe('renderer i18n language loading', () => {
 
     await setLanguage('en')
 
-    expect(win.i18nUtils!.loadTranslations).not.toHaveBeenCalled()
+    expect(loadTranslations).not.toHaveBeenCalled()
     expect(getCurrentLanguage()).to.equal('en')
   })
 
@@ -76,8 +77,8 @@ describe('renderer i18n language loading', () => {
     await setLanguage('zh-CN')
     await setLanguage('zh-CN')
 
-    expect(win.i18nUtils!.loadTranslations).toHaveBeenCalledTimes(1)
-    expect(win.i18nUtils!.loadTranslations).toHaveBeenCalledWith('zh-CN')
+    expect(loadTranslations).toHaveBeenCalledTimes(1)
+    expect(loadTranslations).toHaveBeenCalledWith('zh-CN')
   })
 })
 
@@ -159,7 +160,9 @@ describe('language notification after lazy translation loading', () => {
       const { getCurrentLanguage, t } = await import('../../../src/renderer/src/i18n')
       const { default: bus } = await import('../../../src/renderer/src/bus')
       const notify = vi.spyOn(bus, 'emit')
-      const pending = handlers.get(channel)!(undefined, 'zh-CN')
+      const handler = handlers.get(channel)
+      if (!handler) throw new Error(`Missing handler for ${channel}`)
+      const pending = handler(undefined, 'zh-CN')
       expect(getCurrentLanguage()).toBe('en')
       expect(notify).not.toHaveBeenCalled()
       finish({ commands: { file: { quickOpen: '快速打开' } } })

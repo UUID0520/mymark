@@ -189,6 +189,11 @@
     "changeLanguage": "更改语言…",
     "addToDictionary": "添加到词典",
     "editDictionary": "编辑词典…",
+    "diagram": {
+      "edit": "编辑图表",
+      "view": "查看图表",
+      "delete": "删除图表"
+    },
     "sideBar": {
       "newFile": "新建文件",
       "newDirectory": "新建目录",

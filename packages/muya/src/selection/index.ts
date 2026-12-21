@@ -16,7 +16,7 @@ import type {
 import { CLASS_NAMES } from '../config';
 import { getImageInfo } from '../utils/image';
 import { buildAffiliation, buildSelectionAffiliation, endpointBlockInfo } from './affiliation';
-import { getCursorCoords, getCursorYOffset, getSelectionStart } from './cursorCoords';
+import { getCursorCoords, getCursorYOffset, getSelectionStart, isUsableRect } from './cursorCoords';
 import { getOffsetOfParagraph } from './dom';
 import ImageSelection from './ImageSelection';
 import {
@@ -373,6 +373,10 @@ class Selection {
         const native = this._readNative();
         const cursorCoords = native ? getCursorCoords(direction === SelectionDirection.FORWARD) : null;
         const range = native ? document.getSelection()?.getRangeAt(0) : null;
+        const rangeRect = range?.getBoundingClientRect?.() ?? null;
+        const selectionCoords = isUsableRect(rangeRect)
+            ? rangeRect
+            : (cursorCoords ?? rangeRect);
         const formats = includeFormats && isSelectionInSameBlock && typeof format.getFormatsInRange === 'function'
             ? format.getFormatsInRange().formats
             : [];
@@ -389,7 +393,7 @@ class Selection {
                 formats,
                 affiliation: buildSelectionAffiliation(anchorBlock, focusBlock),
                 cursorCoords,
-                selectionCoords: range?.getBoundingClientRect?.() ?? cursorCoords,
+                selectionCoords,
             },
         };
     }

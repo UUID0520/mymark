@@ -60,6 +60,15 @@ export class PreviewToolBar extends BaseFloat {
 
             const { x, y } = event;
             const eles = [...document.elementsFromPoint(x, y)];
+            const topEl = eles[0];
+            const isOverEditorOrSelf = !!topEl && (
+                this.muya.domNode.contains(topEl)
+                || Boolean(this.floatBox?.contains(topEl))
+            );
+            if (!isOverEditorOrSelf) {
+                this.hide();
+                return;
+            }
             const container = [...eles].find(
                 ele =>
                     ele[BLOCK_DOM_PROPERTY]
@@ -81,6 +90,12 @@ export class PreviewToolBar extends BaseFloat {
         }, 300);
 
         eventCenter.attachDOMEvent(document.body, 'mousemove', handler);
+        eventCenter.on('preview-diagram', () => {
+            this.hide();
+        });
+        eventCenter.on('diagram-context-menu', () => {
+            this.hide();
+        });
     }
 
     // The float outlives the hover, and the block it was built for can be

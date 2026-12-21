@@ -7,8 +7,22 @@ import { sanitize } from '../../../utils';
 import { finalizeRenderedDiagram, renderDiagram } from '../../../utils/diagram/render';
 import logger from '../../../utils/logger';
 import Parent from '../../base/parent';
+import { ScrollPage } from '../../scrollPage';
 
 const debug = logger('diagramPreview:');
+
+export interface IDiagramContextMenuPayload {
+    event: MouseEvent;
+    type: string;
+    code: string;
+    preview: HTMLElement;
+    label: string | null;
+    rendered: boolean;
+    view: () => void;
+    edit: () => void;
+    remove: () => void;
+    insertParagraph: (location: 'before' | 'after') => void;
+}
 
 class DiagramPreview extends Parent {
     private _code: string;
@@ -51,29 +65,98 @@ class DiagramPreview extends Parent {
     private _attachDOMEvents() {
         const clickObservable = fromEvent(this.domNode!, 'click');
         clickObservable.subscribe(this.clickHandler.bind(this));
+        const mousedownObservable = fromEvent(this.domNode!, 'mousedown');
+        mousedownObservable.subscribe(this._mousedownHandler.bind(this));
+        const contextmenuObservable = fromEvent(this.domNode!, 'contextmenu');
+        contextmenuObservable.subscribe(this.contextMenuHandler.bind(this));
+    }
+
+    private _mousedownHandler(event: Event) {
+        // Prevent contenteditable hit-testing from moving the caret into the hidden source block on diagram clicks.
+        if (event instanceof MouseEvent && event.button === 0 && this._rendered)
+            event.preventDefault();
+    }
+
+    private _emitPreviewDiagram() {
+        if (!this._rendered)
+            return;
+
+        this.muya.eventCenter.emit('preview-diagram', {
+            type: this._type,
+            code: this._code,
+            preview: this.domNode!,
+            label: this.domNode!.getAttribute('aria-label'),
+        } satisfies IPreviewDiagramPayload);
     }
 
     clickHandler(event: Event) {
         event.preventDefault();
         event.stopPropagation();
 
-        if (this.muya.isReadOnly) {
-            if (this._rendered) {
-                this.muya.eventCenter.emit('preview-diagram', {
-                    type: this._type,
-                    code: this._code,
-                    preview: this.domNode!,
-                    label: this.domNode!.getAttribute('aria-label'),
-                } satisfies IPreviewDiagramPayload);
-            }
-            return;
-        }
+        this._emitPreviewDiagram();
+    }
 
-        if (this.parent == null)
+    contextMenuHandler(event: Event) {
+        if (this.muya.isReadOnly || !(event instanceof MouseEvent))
             return;
 
+        this.muya.eventCenter.emit('diagram-context-menu', {
+            event,
+            type: this._type,
+            code: this._code,
+            preview: this.domNode!,
+            label: this.domNode!.getAttribute('aria-label'),
+            rendered: this._rendered,
+            view: () => this._viewDiagram(),
+            edit: () => this._editDiagram(),
+            remove: () => this._removeDiagram(),
+            insertParagraph: location => this._insertParagraph(location),
+        } satisfies IDiagramContextMenuPayload);
+    }
+
+    private _viewDiagram() {
+        if (!this.domNode?.isConnected)
+            return;
+        this._emitPreviewDiagram();
+    }
+
+    private _editDiagram() {
+        if (this.muya.isReadOnly || !this.parent || !this.domNode?.isConnected)
+            return;
         const cursorBlock = this.parent.firstContentInDescendant();
         cursorBlock?.setCursor(0, 0);
+    }
+
+    private _removeDiagram() {
+        const diagramBlock = this.parent;
+        if (this.muya.isReadOnly || !this.muya.canMutate || !diagramBlock?.parent || !this.domNode?.isConnected)
+            return;
+        this.muya.transact(() => {
+            const newBlock = ScrollPage.loadBlock('paragraph').create(this.muya, {
+                name: 'paragraph',
+                text: '',
+            });
+            diagramBlock.replaceWith(newBlock);
+            newBlock.firstContentInDescendant()?.setCursor(0, 0);
+        });
+    }
+
+    private _insertParagraph(location: 'before' | 'after') {
+        const diagramBlock = this.parent;
+        const container = diagramBlock?.parent;
+        if (this.muya.isReadOnly || !this.muya.canMutate || !diagramBlock || !container || !this.domNode?.isConnected)
+            return;
+        this.muya.transact(() => {
+            const newBlock = ScrollPage.loadBlock('paragraph').create(this.muya, {
+                name: 'paragraph',
+                text: '',
+            });
+            if (location === 'before')
+                container.insertBefore(newBlock, diagramBlock);
+            else
+                container.insertAfter(newBlock, diagramBlock);
+            newBlock.lastContentInDescendant()?.setCursor(0, 0, true);
+        });
     }
 
     async update(code = this._code) {

@@ -16,6 +16,11 @@ vi.mock('@/store/checkpoint', () => ({
 import { useProjectStore } from '@/store/project'
 
 const listeners = new Map<string, (event: unknown, payload: unknown) => void>()
+const getListener = (event: string) => {
+  const listener = listeners.get(event)
+  if (!listener) throw new Error(`Missing IPC listener for ${event}`)
+  return listener
+}
 const root = (pathname: string, watchToken = pathname): ProjectRoot => ({
   key: pathname,
   pathname,
@@ -69,7 +74,7 @@ describe('multi-root renderer state (#2222)', () => {
     const store = useProjectStore()
     store.APPLY_ROOTS(snapshot(1, [root('/a'), root('/b')]))
     store.LISTEN_FOR_UPDATE_PROJECT()
-    const event = listeners.get('mt::update-object-tree')!
+    const event = getListener('mt::update-object-tree')
     const change = {
       pathname: '/b/doc.md',
       name: 'doc.md',
@@ -101,7 +106,7 @@ describe('multi-root renderer state (#2222)', () => {
     store.APPLY_ROOTS(snapshot(1, [{ ...root('/a'), status: 'loading' }], 'restore'))
     store.RESTORE_PROJECT_VIEW(workspace('/a'), { roots: [{ rootId: '/a', collapsedPaths: ['', 'closed'] }] })
     store.LISTEN_FOR_UPDATE_PROJECT()
-    const event = listeners.get('mt::update-object-tree')!
+    const event = getListener('mt::update-object-tree')
     for (const name of ['closed', 'open']) {
       event(
         {},

@@ -197,20 +197,21 @@ export const useProjectStore = defineStore('project', () => {
     revision = snapshot.revision
     if (snapshot.reason === 'restore') restoringSession.value = true
     const removedIndex = roots.value.findIndex((root) => root.key === snapshot.targetKey)
-    roots.value = snapshot.roots.map((root) => {
+    roots.value = snapshot.roots.flatMap((root) => {
       const existing = roots.value.find(
         (item) => item.key === root.key && item.watchToken === root.watchToken
       )
       if (existing) {
         Object.assign(existing, root)
         if (root.status === 'ready') existing.restoring = false
-        return existing
+        return [existing]
       }
       const previous = roots.value.find((item) => item.key === root.key)
       const collapsedPaths = new Set(previous ? collectCollapsed(previous) : [])
-      const tree = createProjectRoot(root.pathname)!
+      const tree = createProjectRoot(root.pathname)
+      if (!tree) return []
       tree.isCollapsed = collapsedPaths.has('')
-      return { ...root, tree, collapsedPaths, restoring: !!previous }
+      return [{ ...root, tree, collapsedPaths, restoring: !!previous }]
     })
     treeVersion.value++
     if (activeItem.value?.pathname && !FIND_ROOT(activeItem.value.pathname)) activeItem.value = {}

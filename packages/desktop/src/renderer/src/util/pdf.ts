@@ -61,17 +61,19 @@ export const getCssForOptions = async(options: PdfCssOptions): Promise<string> =
     } else if (theme === 'liber') {
       output += liberTheme
     } else {
-      const { userDataPath } = window.marktext!.paths as { userDataPath: string }
-      const themePath = platformPath.join(userDataPath, 'themes/export', theme)
-      const isThemeFile = await fileUtils.isFile(themePath)
-      if (isThemeFile) {
-        try {
-          const buf = await fileUtils.readFile(themePath)
-          const themeCSS =
-            buf instanceof Uint8Array ? new TextDecoder('utf-8').decode(buf) : String(buf)
-          output += themeCSS
-        } catch {
-          // Export without the optional theme if it cannot be read.
+      const userDataPath = window.marktext?.paths?.userDataPath
+      if (userDataPath) {
+        const themePath = platformPath.join(userDataPath, 'themes/export', theme)
+        const isThemeFile = await fileUtils.isFile(themePath)
+        if (isThemeFile) {
+          try {
+            const buf = await fileUtils.readFile(themePath)
+            const themeCSS =
+              buf instanceof Uint8Array ? new TextDecoder('utf-8').decode(buf) : String(buf)
+            output += themeCSS
+          } catch {
+            // Export without the optional theme if it cannot be read.
+          }
         }
       }
     }
