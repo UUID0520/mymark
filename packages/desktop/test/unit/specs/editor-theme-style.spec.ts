@@ -88,6 +88,14 @@ describe('theme.ts style injection helpers', () => {
       }
     )
 
+    it('writes 100% directly for full width without adding framing padding', () => {
+      setEditorWidth('100%')
+
+      expect(styleHtml(WIDTH_STYLE_ID)).toBe(
+        ':root { --editorAreaWidth: 100%; --editor-area-width: 100%; }'
+      )
+    })
+
     it('overrides the active @muyajs/core width variable, not only the legacy one', () => {
       // The WYSIWYG engine reads the kebab-case `--editor-area-width`
       // (`.mu-container` max-width); the legacy camelCase `--editorAreaWidth`
@@ -139,7 +147,7 @@ describe('theme.ts style injection helpers', () => {
       const themeEl = document.createElement('style')
       themeEl.id = THEME_STYLE_ID
       themeEl.innerHTML =
-        ':root { --editorAreaWidth: 1000px; --editor-area-width: var(--editorAreaWidth); }'
+        ':root { --editorAreaWidth: 1260px; --editor-area-width: var(--editorAreaWidth); }'
       document.head.appendChild(themeEl)
 
       setEditorWidth('1160px')

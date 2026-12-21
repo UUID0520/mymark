@@ -95,8 +95,8 @@ export const addThemeStyle = (theme: string): void => {
 export const setEditorWidth = (value: string): void => {
   let result = ''
   if (value && /^[0-9]+(?:ch|px|%)$/.test(value)) {
-    // Include 100px horizontal padding; both editor modes consume distinct width variables.
-    const width = `calc(100px + ${value})`
+    // Full width fills the right content pane directly; bounded widths add 100px framing padding.
+    const width = value === '100%' ? '100%' : `calc(100px + ${value})`
     result = `:root { --editorAreaWidth: ${width}; --editor-area-width: ${width}; }`
   }
   let styleEle = document.querySelector(`#${EDITOR_WIDTH_STYLE_ID}`) as HTMLStyleElement | null
@@ -111,7 +111,7 @@ export const setEditorWidth = (value: string): void => {
     }
   }
 
-  // Keep `#editor-width` after `#ag-theme` so non-light themes' 1000px fallback cannot override user presets.
+  // Keep `#editor-width` after `#ag-theme` so non-light themes' 1260px fallback cannot override user presets.
   const themeStyleEle = getHeadChild(THEME_STYLE_ID)
   if (themeStyleEle && isPrecedingInDocument(styleEle, themeStyleEle)) {
     themeStyleEle.after(styleEle)

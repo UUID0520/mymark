@@ -652,6 +652,16 @@ impl AppMenuManager {
         menu.append(&win_sub)?;
         menu.append(&theme_sub)?;
         menu.append(&help_sub)?;
+        if !cfg!(target_os = "macos") {
+            let settings_it = new_item(
+                app,
+                "file.preferences",
+                &t("menu.settings"),
+                true,
+                self.keybindings.get_accelerator("file.preferences"),
+            )?;
+            menu.append(&settings_it)?;
+        }
 
         let mut state = WindowMenuState {
             flags,
@@ -702,6 +712,16 @@ impl AppMenuManager {
         menu.append(&theme_sub)?;
         menu.append(&view_sub)?;
         menu.append(&help_sub)?;
+        if !cfg!(target_os = "macos") {
+            let settings_it = new_item(
+                app,
+                "file.preferences",
+                &t("menu.settings"),
+                true,
+                self.keybindings.get_accelerator("file.preferences"),
+            )?;
+            menu.append(&settings_it)?;
+        }
 
         let mut state = WindowMenuState {
             flags,
@@ -830,7 +850,7 @@ impl AppMenuManager {
         };
         if flags.is_settings {
             let kb = &self.keybindings;
-            vec![
+            let mut top = vec![
                 self.build_file_submenu_template(&flags),
                 tpl_submenu(
                     "edit",
@@ -847,9 +867,19 @@ impl AppMenuManager {
                 self.build_window_submenu_template(&flags),
                 self.build_theme_submenu_template(),
                 self.build_help_submenu_template(),
-            ]
+            ];
+            if !cfg!(target_os = "macos") {
+                top.push(tpl_separator());
+                top.push(tpl_item(
+                    "file.preferences",
+                    t("menu.settings"),
+                    true,
+                    kb.get_accelerator("file.preferences"),
+                ));
+            }
+            top
         } else {
-            let mut top = Vec::with_capacity(if cfg!(target_os = "macos") { 9 } else { 8 });
+            let mut top = Vec::with_capacity(if cfg!(target_os = "macos") { 9 } else { 10 });
             if cfg!(target_os = "macos") {
                 top.push(self.build_macos_app_submenu_template());
             }
@@ -861,6 +891,15 @@ impl AppMenuManager {
             top.push(self.build_theme_submenu_template());
             top.push(self.build_view_submenu_template(&flags));
             top.push(self.build_help_submenu_template());
+            if !cfg!(target_os = "macos") {
+                top.push(tpl_separator());
+                top.push(tpl_item(
+                    "file.preferences",
+                    t("menu.settings"),
+                    true,
+                    self.keybindings.get_accelerator("file.preferences"),
+                ));
+            }
             top
         }
     }
@@ -1076,7 +1115,6 @@ impl AppMenuManager {
 
         let import_it = new_item(app, "file.import", &t("menu.file.import"), true, None)?;
         let print_it = new_item(app, "file.print", &t("menu.file.print"), true, kb.get_accelerator("file.print"))?;
-        let prefs_it = new_item(app, "file.preferences", &t("menu.file.preferences"), true, kb.get_accelerator("file.preferences"))?;
         let close_tab = new_item(app, "file.close-tab", &t("menu.file.closeTab"), true, kb.get_accelerator("file.close-tab"))?;
         let close_win = new_item(app, "file.close-window", &t("menu.file.closeWindow"), true, kb.get_accelerator("file.close-window"))?;
         let quit = new_item(app, "file.quit", &t("menu.file.quit"), true, kb.get_accelerator("file.quit"))?;
@@ -1107,8 +1145,6 @@ impl AppMenuManager {
             .item(&export_sub)
             .item(&import_it)
             .item(&print_it)
-            .separator()
-            .item(&prefs_it)
             .separator()
             .item(&close_tab)
             .item(&close_win)
@@ -1523,8 +1559,6 @@ impl AppMenuManager {
                 tpl_item("file.import", t("menu.file.import"), effective_enabled(flags, "importMenuItem", true), None),
                 tpl_item("file.print", t("menu.file.print"), true, kb.get_accelerator("file.print")),
                 tpl_separator(),
-                tpl_item("file.preferences", t("menu.file.preferences"), true, kb.get_accelerator("file.preferences")),
-                tpl_separator(),
                 tpl_item("file.close-tab", t("menu.file.closeTab"), true, kb.get_accelerator("file.close-tab")),
                 tpl_item("file.close-window", t("menu.file.closeWindow"), true, kb.get_accelerator("file.close-window")),
                 tpl_item("file.quit", t("menu.file.quit"), true, kb.get_accelerator("file.quit")),
@@ -1935,9 +1969,29 @@ mod tests {
         );
 
         let initial = mgr.get_application_menu_template("editor-1");
-        let expected_top = if cfg!(target_os = "macos") { 9 } else { 8 };
+        let expected_top = if cfg!(target_os = "macos") { 9 } else { 10 };
         assert_eq!(initial.len(), expected_top);
-        assert_eq!(mgr.get_application_menu_template("settings-1").len(), 5);
+        let expected_settings_top = if cfg!(target_os = "macos") { 5 } else { 7 };
+        assert_eq!(
+            mgr.get_application_menu_template("settings-1").len(),
+            expected_settings_top
+        );
+
+        let file_menu = find_item(&initial, "file").unwrap();
+        let file_items = file_menu.submenu.as_deref().unwrap();
+        assert!(find_item(file_items, "file.preferences").is_none());
+        if !cfg!(target_os = "macos") {
+            let settings_item = initial.last().unwrap();
+            assert_eq!(settings_item.id.as_deref(), Some("file.preferences"));
+            assert_eq!(settings_item.label.as_deref(), Some("Settings"));
+            assert!(settings_item.submenu.is_none());
+            assert!(settings_item.accelerator.is_some());
+        }
+        let zh_locale = crate::i18n::load_translations("zh-CN");
+        assert_eq!(
+            zh_locale.get("menu").and_then(|m| m.get("settings")).and_then(|v| v.as_str()),
+            Some("设置")
+        );
 
         let mut labels = Vec::new();
         collect_labels(&initial, &mut labels);

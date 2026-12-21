@@ -1,4 +1,4 @@
-export type EditorWidthPresetId = 'standard' | 'wide' | 'wider'
+export type EditorWidthPresetId = 'standard' | 'wide' | 'full'
 
 export interface EditorWidthPreset {
   id: EditorWidthPresetId
@@ -6,24 +6,24 @@ export interface EditorWidthPreset {
   labelKey: string
 }
 
-// `setEditorWidth` adds 100px horizontal framing padding around the configured value.
-export const DEFAULT_EDITOR_LINE_WIDTH = '900px'
+// `setEditorWidth` adds 100px horizontal framing padding around bounded pixel values.
+export const DEFAULT_EDITOR_LINE_WIDTH = '1160px'
 
 export const EDITOR_WIDTH_PRESETS: readonly EditorWidthPreset[] = [
   {
     id: 'standard',
-    value: '900px',
+    value: '1160px',
     labelKey: 'preferences.editor.textEditor.widthStandard'
   },
   {
     id: 'wide',
-    value: '1160px',
+    value: '1440px',
     labelKey: 'preferences.editor.textEditor.widthWide'
   },
   {
-    id: 'wider',
-    value: '1440px',
-    labelKey: 'preferences.editor.textEditor.widthWider'
+    id: 'full',
+    value: '100%',
+    labelKey: 'preferences.editor.textEditor.widthFull'
   }
 ]
 

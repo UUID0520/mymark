@@ -31,6 +31,43 @@ export const isDarkThemeId = (theme: unknown): theme is string => {
   )
 }
 
+export interface ThemeModeToggleState {
+  theme: string
+  followSystemTheme: boolean
+  lightModeTheme: string
+  darkModeTheme: string
+}
+
+export const buildThemeModeTogglePatch = (
+  state: ThemeModeToggleState
+): Partial<ThemeModeToggleState> => {
+  const currentlyDark = isDarkThemeId(state.theme)
+  const patch: Partial<ThemeModeToggleState> = {}
+
+  if (currentlyDark) {
+    const nextLight =
+      state.lightModeTheme && !isDarkThemeId(state.lightModeTheme)
+        ? state.lightModeTheme
+        : 'light'
+    patch.theme = nextLight
+    if (state.theme && state.theme !== state.darkModeTheme) {
+      patch.darkModeTheme = state.theme
+    }
+  } else {
+    const nextDark = isDarkThemeId(state.darkModeTheme) ? state.darkModeTheme : 'dark'
+    patch.theme = nextDark
+    if (state.theme && state.theme !== state.lightModeTheme) {
+      patch.lightModeTheme = state.theme
+    }
+  }
+
+  if (state.followSystemTheme) {
+    patch.followSystemTheme = false
+  }
+
+  return patch
+}
+
 export const resolveMermaidTheme = (
   theme: unknown,
   lightTheme: string,

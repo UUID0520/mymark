@@ -74,14 +74,27 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     await expect(page.locator('.CodeMirror')).toHaveCount(0)
     await expect(footerSourceBtn).toHaveAttribute('aria-pressed', 'false')
 
-    // Default width must be the wider Standard preset (900px + 100px padding = 1000px).
+    // Bottom bar theme toggle switches dark/light mode live (including when followSystemTheme starts enabled).
+    const footerThemeBtn = page.locator('.editor-footer-theme-toggle')
+    await expect(footerThemeBtn).toBeVisible()
+    const initiallyDark = await page.evaluate(() => document.body.classList.contains('dark'))
+    await footerThemeBtn.click()
+    await expect
+      .poll(async() => await page.evaluate(() => document.body.classList.contains('dark')))
+      .toBe(!initiallyDark)
+    await footerThemeBtn.click()
+    await expect
+      .poll(async() => await page.evaluate(() => document.body.classList.contains('dark')))
+      .toBe(initiallyDark)
+
+    // Default width must be the Standard preset (1160px + 100px padding = 1260px).
     await expect
       .poll(async() => {
         return await page.evaluate(() =>
           document.querySelector('#editor-width')?.textContent ?? ''
         )
       })
-      .toContain('--editor-area-width: calc(100px + 900px);')
+      .toContain('--editor-area-width: calc(100px + 1160px);')
 
     // 1) Top-left hamburger opens the Web application menu (not a native OS menu).
     const menuBtn = page.locator('.frameless-titlebar-menu')
@@ -91,6 +104,17 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     const rootPanel = page.locator('.web-menu-panel[data-depth="0"]')
     await expect(rootPanel).toBeVisible()
     await expect(menuBtn).toHaveAttribute('aria-expanded', 'true')
+
+    // Top-level Settings item exists without a submenu arrow, and File submenu no longer contains Preferences.
+    const settingsItem = rootPanel.locator('.web-menu-item', { hasText: '设置' })
+    await expect(settingsItem).toBeVisible()
+    await expect(settingsItem.locator('.web-menu-arrow')).toHaveCount(0)
+
+    const fileItem = rootPanel.locator('.web-menu-item', { hasText: '文件' })
+    await fileItem.hover()
+    const fileSubmenu = page.locator('.web-menu-panel[data-depth="1"]')
+    await expect(fileSubmenu).toBeVisible()
+    await expect(fileSubmenu).not.toContainText('偏好设置')
 
     // Hover View -> verify Reading Mode is translated (no raw menu.view.readOnlyMode key).
     const viewItem = rootPanel.locator('.web-menu-item', { hasText: '视图' })
@@ -181,7 +205,7 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     await mtExecuteCommand(page, 'view.source-code-mode')
     await expect(editor).toBeVisible()
 
-    // 3) Bottom-right word count popover shows summary rows and switches [标准, 宽, 更宽] live.
+    // 3) Bottom-right word count popover shows summary rows and switches [标准, 宽, 全宽] live.
     const statsTrigger = page.locator('.document-statistics-trigger')
     await statsTrigger.hover()
     const statsPopover = page.locator('.document-statistics-popover')
@@ -194,24 +218,11 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
 
     const popStandard = statsPopover.getByRole('radio', { name: '标准' })
     const popWide = statsPopover.getByRole('radio', { name: '宽', exact: true })
-    const popWider = statsPopover.getByRole('radio', { name: '更宽' })
+    const popFull = statsPopover.getByRole('radio', { name: '全宽' })
     await expect(popStandard).toHaveAttribute('aria-checked', 'true')
 
     await popWide.click()
     await expect(popWide).toHaveAttribute('aria-checked', 'true')
-    await expect
-      .poll(async() => await page.evaluate(() => document.querySelector('#editor-width')?.textContent ?? ''))
-      .toContain('--editor-area-width: calc(100px + 1160px);')
-    await expect
-      .poll(async() =>
-        await page.evaluate(() =>
-          getComputedStyle(document.documentElement).getPropertyValue('--editor-area-width').trim()
-        )
-      )
-      .toBe('calc(100px + 1160px)')
-
-    await popWider.click()
-    await expect(popWider).toHaveAttribute('aria-checked', 'true')
     await expect
       .poll(async() => await page.evaluate(() => document.querySelector('#editor-width')?.textContent ?? ''))
       .toContain('--editor-area-width: calc(100px + 1440px);')
@@ -223,21 +234,61 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
       )
       .toBe('calc(100px + 1440px)')
 
-    // Preferences window mirrors the active preset and syncs changes back.
-    await mtExecuteCommand(page, 'file.preferences')
+    await popFull.click()
+    await expect(popFull).toHaveAttribute('aria-checked', 'true')
+    await expect
+      .poll(async() => await page.evaluate(() => document.querySelector('#editor-width')?.textContent ?? ''))
+      .toContain('--editor-area-width: 100%;')
+    await expect
+      .poll(async() =>
+        await page.evaluate(() =>
+          getComputedStyle(document.documentElement).getPropertyValue('--editor-area-width').trim()
+        )
+      )
+      .toBe('100%')
+    await expect
+      .poll(async() =>
+        await page.evaluate(() => {
+          const scroller = document.querySelector<HTMLElement>('.editor-component')
+          const container = document.querySelector<HTMLElement>('.mu-container')
+          if (!scroller || !container) return null
+          return {
+            widthDiff: Math.abs(container.getBoundingClientRect().width - scroller.clientWidth),
+            overflowX: scroller.scrollWidth - scroller.clientWidth
+          }
+        })
+      )
+      .toMatchObject({ widthDiff: expect.any(Number), overflowX: expect.any(Number) })
+    const fullWidthMetrics = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('.editor-component')
+      const container = document.querySelector<HTMLElement>('.mu-container')
+      if (!scroller || !container) throw new Error('Expected .editor-component and .mu-container')
+      return {
+        widthDiff: Math.abs(container.getBoundingClientRect().width - scroller.clientWidth),
+        overflowX: scroller.scrollWidth - scroller.clientWidth
+      }
+    })
+    expect(fullWidthMetrics.widthDiff).toBeLessThanOrEqual(2)
+    expect(fullWidthMetrics.overflowX).toBeLessThanOrEqual(1)
+
+    // Clicking top-level Settings opens the Preferences window, which mirrors the active preset and syncs back.
+    await menuBtn.click()
+    await expect(rootPanel).toBeVisible()
+    await rootPanel.locator('.web-menu-item', { hasText: '设置' }).click()
+    await expect(rootPanel).toHaveCount(0)
     const prefPage = await waitForNewPage(browser, (p) => p.url().includes('#/preference'), 15_000)
     const prefErrors = attachErrorCollector(prefPage)
 
     await prefPage.locator('.pref-sidebar .category .item', { hasText: '外观' }).click()
     const widthRow = prefPage.locator('#setting-editorLineWidth')
     await expect(widthRow).toBeVisible()
-    await expect(widthRow.getByRole('radio', { name: '更宽' })).toHaveAttribute('aria-checked', 'true')
+    await expect(widthRow.getByRole('radio', { name: '全宽' })).toHaveAttribute('aria-checked', 'true')
 
     await widthRow.getByRole('radio', { name: '标准' }).click()
     await expect(widthRow.getByRole('radio', { name: '标准' })).toHaveAttribute('aria-checked', 'true')
     await expect
       .poll(async() => await page.evaluate(() => document.querySelector('#editor-width')?.textContent ?? ''))
-      .toContain('--editor-area-width: calc(100px + 900px);')
+      .toContain('--editor-area-width: calc(100px + 1160px);')
 
     // About dialog displays the updated 0.0.2-dev version string.
     await mtExecuteCommand(page, 'help.about')
@@ -319,7 +370,7 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     await expect(page.locator('body')).toHaveClass(/\bdark\b/)
     await expect
       .poll(async() => await page.evaluate(() => document.querySelector('#ag-theme')?.textContent ?? ''))
-      .toMatch(/--editorAreaWidth:\s*1000px/)
+      .toMatch(/--editorAreaWidth:\s*1260px/)
 
     // Verify `#ag-theme` sits before `#editor-width` so dark theme defaults never override width presets.
     const styleOrder = await page.evaluate(() => {
@@ -332,7 +383,7 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     expect(styleOrder.themeIndex).toBeGreaterThanOrEqual(0)
     expect(styleOrder.widthIndex).toBeGreaterThan(styleOrder.themeIndex)
 
-    // Switch [宽, 更宽, 标准] and verify computed variable and `.mu-container` maxWidth.
+    // Switch [宽, 全宽, 标准] and verify computed variable and `.mu-container` maxWidth.
     const statsTrigger = page.locator('.document-statistics-trigger')
     const statsPopover = page.locator('.document-statistics-popover')
 
@@ -349,9 +400,9 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
           }
         })
       )
-      .toEqual({ cssVar: 'calc(100px + 1160px)', maxWidth: '1260px' })
+      .toEqual({ cssVar: 'calc(100px + 1440px)', maxWidth: '1540px' })
 
-    await statsPopover.getByRole('radio', { name: '更宽' }).click()
+    await statsPopover.getByRole('radio', { name: '全宽' }).click()
     await expect
       .poll(async() =>
         await page.evaluate(() => {
@@ -362,7 +413,7 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
           }
         })
       )
-      .toEqual({ cssVar: 'calc(100px + 1440px)', maxWidth: '1540px' })
+      .toEqual({ cssVar: '100%', maxWidth: '100%' })
 
     await statsPopover.getByRole('radio', { name: '标准' }).click()
     await expect
@@ -372,7 +423,7 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
           return container ? getComputedStyle(container).maxWidth : ''
         })
       )
-      .toBe('1000px')
+      .toBe('1260px')
 
     await page.mouse.move(10, 10)
     await expect(statsPopover).toBeHidden()
@@ -555,6 +606,39 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     await page.locator('.mu-preview-tools li.item.edit').click()
     await expect(diagramBlock).toHaveClass(/\bmu-active\b/)
     await expect(diagramBlock.locator('pre.mu-diagram-container')).toBeVisible()
+
+    // Trigger a dirty file-changed notification banner and verify the OK button stays single-line and reloads.
+    await heading.scrollIntoViewIfNeeded()
+    await heading.click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' DIRTY_CHECK')
+    await expect(page.locator('.title-bar .save-dot.show')).toHaveCount(1)
+    fs.writeFileSync(
+      docPath,
+      '# Reloaded Disk Heading\n\nReloaded via confirm button.\n',
+      'utf8'
+    )
+    const noticeBar = page.locator('.editor-notifications')
+    await expect(noticeBar).toBeVisible({ timeout: 15_000 })
+    await expect(noticeBar).toContainText('已在磁盘上发生变更')
+    const confirmBtn = noticeBar.locator('.confirm-button')
+    await expect(confirmBtn).toBeVisible()
+    await expect(confirmBtn).toHaveText('确定')
+    const confirmMetrics = await confirmBtn.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      return {
+        width: rect.width,
+        height: rect.height,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight
+      }
+    })
+    expect(confirmMetrics.width).toBeGreaterThan(30)
+    expect(confirmMetrics.height).toBeLessThanOrEqual(26)
+    expect(confirmMetrics.scrollHeight).toBeLessThanOrEqual(confirmMetrics.clientHeight + 1)
+    await confirmBtn.click()
+    await expect(noticeBar).toHaveCount(0)
+    await expect(editor).toContainText('Reloaded Disk Heading')
 
     const editorErrs = getUnexpectedErrors(app.errors)
     expect(editorErrs.pageErrors).toEqual([])

@@ -13,14 +13,14 @@
         <button
           v-if="currentNotification.showConfirm"
           type="button"
-          class="plain-button inline-button"
+          class="plain-button inline-button confirm-button"
           @click.stop="handleClick(true)"
         >
           {{ t('common.ok') }}
         </button>
         <button
           type="button"
-          class="plain-button inline-button"
+          class="plain-button inline-button close-button"
           :aria-label="t('dialog.close')"
           @click.stop="handleClick(false)"
         >
@@ -78,6 +78,8 @@ const handleClick = (status: boolean) => {
   position: relative;
   display: flex;
   flex-direction: row;
+  align-items: center;
+  gap: 10px;
   max-height: 100px;
   margin-top: 4px;
   background: var(--notificationPrimaryBg);
@@ -105,18 +107,30 @@ const handleClick = (status: boolean) => {
   & > div {
     display: flex;
     flex-direction: row;
-  }
-  & .inline-button:not(:last-child) {
-    margin-right: 3px;
+    align-items: center;
+    gap: 6px;
   }
   & .inline-button {
-    display: flex;
+    box-sizing: border-box;
+    display: inline-flex;
     justify-content: center;
     align-items: center;
-    width: 24px;
+    min-width: 24px;
     height: 24px;
     font-size: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    line-height: 1;
+    white-space: nowrap;
+    flex-shrink: 0;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+  }
+  & .confirm-button {
+    width: auto;
+    padding: 0 10px;
+  }
+  & .close-button {
+    width: 24px;
+    padding: 0;
   }
   /* The bar is filled with the notification colour, which the text colour is
      chosen to contrast with. */
@@ -124,7 +138,7 @@ const handleClick = (status: boolean) => {
     outline-color: currentColor;
   }
   & .inline-button:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.14);
     border: 1px solid rgba(255, 255, 255, 0.6);
   }
 }

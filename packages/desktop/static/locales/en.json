@@ -33,6 +33,7 @@
     "note": "Keeping the images in place updates relative links only. Check references outside the project before moving a folder."
   },
   "menu": {
+    "settings": "Settings",
     "counter": {
       "words": "Words",
       "characters": "Characters",
@@ -63,7 +64,6 @@
       "closeTab": "Close Tab",
       "closeWindow": "Close Window",
       "quit": "Quit",
-      "preferences": "Preferences",
       "addFolder": "Add Folder…"
     },
     "edit": {
@@ -342,6 +342,8 @@
   "footerBar": {
     "toggleSideBar": "Show / Hide Sidebar",
     "exitSourceCodeMode": "Exit Source Code Mode",
+    "switchToDarkMode": "Switch to Dark Mode",
+    "switchToLightMode": "Switch to Light Mode",
     "spellCheck": "Spell Check"
   },
   "commandPalette": {
@@ -564,7 +566,7 @@
         "contentWidthNotes": "Choose the maximum width of the editor content area.",
         "widthStandard": "Standard",
         "widthWide": "Wide",
-        "widthWider": "Wider",
+        "widthFull": "Full",
         "codeFontFamily": "Code font family",
         "codeFontFamilyNotes": "Applies to inline code and code blocks."
       },

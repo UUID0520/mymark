@@ -1,4 +1,5 @@
 import type { UserPreferences } from '@shared/types/preferences'
+import { buildThemeModeTogglePatch } from 'common/theme'
 import { bootInfo, invokeChannel, onEvent, sendChannel } from '@/platform'
 import { useEditorStore } from './editor'
 import { defineStore } from 'pinia'
@@ -192,7 +193,7 @@ export const usePreferencesStore = defineStore('preferences', {
       sourceCodeLineNumbers: true,
       trimUnnecessaryCodeBlockEmptyLines: true,
       wrapCodeBlocks: false,
-      editorLineWidth: '900px',
+      editorLineWidth: '1160px',
 
       autoPairBracket: true,
       autoPairMarkdownSyntax: true,
@@ -350,6 +351,17 @@ export const usePreferencesStore = defineStore('preferences', {
       }
 
       sendChannel('mt::set-user-preference', { [type as string]: value })
+    },
+
+    TOGGLE_THEME_MODE(): void {
+      const patch = buildThemeModeTogglePatch({
+        theme: this.theme,
+        followSystemTheme: this.followSystemTheme,
+        lightModeTheme: this.lightModeTheme,
+        darkModeTheme: this.darkModeTheme
+      })
+      this.SET_USER_PREFERENCE(patch)
+      sendChannel('mt::set-user-preference', patch)
     },
 
     SET_USER_DATA({ type, value }: SetUserDataPayload): void {

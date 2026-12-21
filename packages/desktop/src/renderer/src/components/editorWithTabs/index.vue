@@ -132,6 +132,52 @@
                   </button>
                 </span>
               </icon-tooltip>
+              <icon-tooltip
+                :content="themeModeLabel"
+                placement="top-start"
+              >
+                <span class="editor-footer-anchor">
+                  <button
+                    type="button"
+                    class="plain-button editor-footer-icon-btn editor-footer-theme-toggle"
+                    :aria-label="themeModeLabel"
+                    :data-theme-mode="isDarkTheme ? 'dark' : 'light'"
+                    @click="toggleThemeMode"
+                  >
+                    <svg
+                      v-if="isDarkTheme"
+                      class="editor-footer-icon"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.4"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="8"
+                        cy="8"
+                        r="3"
+                      />
+                      <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
+                    </svg>
+                    <svg
+                      v-else
+                      class="editor-footer-icon"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.4"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M13 9.5A5.2 5.2 0 0 1 6.5 3a5.2 5.2 0 1 0 6.5 6.5Z" />
+                    </svg>
+                  </button>
+                </span>
+              </icon-tooltip>
             </div>
             <div class="editor-footer-right">
               <icon-tooltip
@@ -187,6 +233,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { isDarkThemeId } from 'common/theme'
 import { useEditorStore } from '@/store/editor'
 import { useLayoutStore } from '@/store/layout'
 import { usePreferencesStore } from '@/store/preferences'
@@ -222,8 +269,12 @@ const preferencesStore = usePreferencesStore()
 const editorStore = useEditorStore()
 const { effectiveSideBarWidth, showSideBar } = storeToRefs(useLayoutStore())
 const { currentFile } = storeToRefs(editorStore)
-const { spellcheckerEnabled } = storeToRefs(preferencesStore)
+const { spellcheckerEnabled, theme } = storeToRefs(preferencesStore)
 const isReadOnly = computed(() => Boolean(currentFile.value?.readOnly))
+const isDarkTheme = computed(() => isDarkThemeId(theme.value))
+const themeModeLabel = computed(() =>
+  isDarkTheme.value ? t('footerBar.switchToLightMode') : t('footerBar.switchToDarkMode')
+)
 
 const toggleSideBar = (): void => {
   bus.emit('view:toggle-layout-entry', 'showSideBar')
@@ -232,6 +283,10 @@ const toggleSideBar = (): void => {
 const toggleSourceCode = (): void => {
   if (isReadOnly.value) return
   bus.emit('view:toggle-view-entry', 'sourceCode')
+}
+
+const toggleThemeMode = (): void => {
+  preferencesStore.TOGGLE_THEME_MODE()
 }
 
 const toggleSpellcheck = (): void => {

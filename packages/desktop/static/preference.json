@@ -28,7 +28,7 @@
   "sourceCodeLineNumbers": true,
   "trimUnnecessaryCodeBlockEmptyLines": true,
   "wrapCodeBlocks": false,
-  "editorLineWidth": "900px",
+  "editorLineWidth": "1160px",
   "autoPairBracket": true,
   "autoPairMarkdownSyntax": true,
   "autoPairQuote": true,
