@@ -329,7 +329,12 @@ export interface StateIpcInvokeChannels {
 
 /** Native state notifications; renderer revisions guard against out-of-order delivery. */
 export interface StateIpcMainEvents {
-  'mt::state::document-relocated': [document: DocumentSnapshot, metadataRevision: number]
+  'mt::state::document-relocated': [
+    document: DocumentSnapshot,
+    metadataRevision: number,
+    imageEdit: { previous: string; markdown: string; savedMarkdown: string; baseline: DiskBaseline } | null,
+    contentRevision: number
+  ]
   'mt::state::document-opened': [payload: ManagedDocumentPayload]
   'mt::state::documents-ended': [documentIds: string[]]
   'mt::state::document-saved': [result: Extract<ManagedSaveResult, { status: 'saved' }>]

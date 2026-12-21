@@ -18,6 +18,8 @@ export interface ErrorCollector {
 }
 
 export interface LaunchTauriOptions {
+  // A caller-supplied profile survives process termination and is cleaned up by the test.
+  userDataDir?: string
   args?: string[]
   preferences?: Record<string, unknown>
   env?: Record<string, string>
@@ -34,6 +36,7 @@ export interface TauriAppHandle {
   webView2DataDir: string
   launchElapsedMs: number
   errors: ErrorCollector
+  crash: () => Promise<void>
   close: () => Promise<void>
 }
 
@@ -249,8 +252,12 @@ export const launchTauriApp = async(
   const exePath = resolveMarkTextExecutable()
   const port = await allocateFreePort()
   const startupTimeoutMs = options.startupTimeoutMs ?? 30_000
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-tauri-ud-'))
+  const userDataDir = options.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'mt-tauri-ud-'))
   const webView2DataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-tauri-wv2-'))
+  const cleanup = async(): Promise<void> => {
+    await removeDirWithRetry(webView2DataDir)
+    if (!options.userDataDir) await removeDirWithRetry(userDataDir)
+  }
 
   if (options.preferences) {
     fs.writeFileSync(
@@ -305,7 +312,7 @@ export const launchTauriApp = async(
         await Promise.race([browser.close().catch(() => {}), sleep(3000)])
       }
       await terminateProcessTree(child)
-      await Promise.all([removeDirWithRetry(userDataDir), removeDirWithRetry(webView2DataDir)])
+      await cleanup()
     }
 
     return {
@@ -318,6 +325,10 @@ export const launchTauriApp = async(
       webView2DataDir,
       launchElapsedMs,
       errors,
+      crash: async() => {
+        await terminateProcessTree(child)
+        await close()
+      },
       close
     }
   } catch (err) {
@@ -325,7 +336,7 @@ export const launchTauriApp = async(
       await Promise.race([browser.close().catch(() => {}), sleep(2000)])
     }
     await terminateProcessTree(child)
-    await Promise.all([removeDirWithRetry(userDataDir), removeDirWithRetry(webView2DataDir)])
+    await cleanup()
     throw err
   }
 }
@@ -476,7 +487,7 @@ export const createValidPngBuffer = (width = 16, height = 16): Buffer => {
   ])
 }
 
-const runPowerShellEncoded = (script: string, timeoutMs: number): Promise<string> =>
+export const runPowerShellEncoded = (script: string, timeoutMs: number): Promise<string> =>
   new Promise((resolve, reject) => {
     const encoded = Buffer.from(script, 'utf16le').toString('base64')
     const proc = spawn(

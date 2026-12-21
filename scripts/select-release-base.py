@@ -17,9 +17,7 @@ def select_release_base(tag: str, releases: list[dict]) -> str:
             version = tuple(map(int, previous.groups()))
             if version < current:
                 candidates.append((version, release['tag_name']))
-    if not candidates:
-        raise ValueError(f'No published stable release precedes {tag}')
-    return max(candidates)[1]
+    return max(candidates)[1] if candidates else ''
 
 
 if __name__ == '__main__':

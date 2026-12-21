@@ -53,6 +53,10 @@
       />
     </div>
     <web-context-menu />
+    <draft-recovery
+      v-if="showDrafts"
+      @close="showDrafts = false"
+    />
   </div>
 </template>
 
@@ -84,6 +88,8 @@ const ExportSettingDialog = defineAsyncComponent(
   () => import('@/components/exportSettings/index.vue')
 )
 const Rename = defineAsyncComponent(() => import('@/components/rename/index.vue'))
+const DraftRecovery = defineAsyncComponent(() => import('@/components/draftRecovery/index.vue'))
+const showDrafts = ref(false)
 const ImportModal = defineAsyncComponent(() => import('@/components/import/index.vue'))
 
 const PANDOC_IMPORT_EXT_RE =
@@ -316,6 +322,7 @@ const handleWindowDragOver = (e: DragEvent): void => {
 
 let stopSidebarContextMenu: (() => void) | undefined
 let stopWindowSession: (() => void) | undefined
+let stopDrafts: (() => void) | undefined
 let stopEditListener: (() => void) | undefined
 let stopUserPreferenceListener: (() => void) | undefined
 let stopDragEnter: (() => void) | undefined
@@ -335,10 +342,12 @@ onUnmounted(() => {
   stopUserPreferenceListener?.()
   stopSidebarContextMenu?.()
   stopWindowSession?.()
+  stopDrafts?.()
   stopEditListener?.()
 })
 
 onMounted(async () => {
+  stopDrafts = onEvent('mt::show-drafts', () => { showDrafts.value = true })
   bus.on('show-command-palette', onLazyCommandPalette)
   bus.on('aboutDialog', onLazyAboutDialog)
   bus.on('showExportDialog', onLazyExportDialog)

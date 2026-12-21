@@ -9,6 +9,7 @@ pub mod encoding;
 pub mod filesystem;
 pub mod fonts;
 pub mod i18n;
+mod image_move;
 pub mod keyboard;
 pub mod markdown;
 pub mod menu;

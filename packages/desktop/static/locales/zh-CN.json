@@ -1,4 +1,37 @@
 {
+  "drafts": {
+    "title": "恢复未保存草稿",
+    "search": "搜索文稿名或路径",
+    "hint": "仅显示仍保留的未保存记录。打开或另存副本都不会覆盖已有文件。",
+    "loading": "正在读取…",
+    "empty": "没有找到未保存的草稿。",
+    "noMatches": "没有匹配的草稿。",
+    "open": "打开为副本",
+    "save": "另存副本…",
+    "defaultName": "找回的草稿.md",
+    "suffix": "找回",
+    "refresh": "刷新",
+    "close": "关闭",
+    "changed": "草稿已更新或已移除，请刷新列表。",
+    "fileExists": "文件已存在，请换一个文件名以保留原文件。",
+    "noEditor": "请先打开一个编辑窗口。",
+    "saved": "副本已保存至 {path}",
+    "error": "无法操作草稿。{message}"
+  },
+  "imageMove": {
+    "title": "保持图片引用有效",
+    "summary": "文稿中有 {count} 个受影响的相对图片路径",
+    "folder": "是否同时迁移图片目录？\n{source}\n→ {destination}",
+    "shared": "其他文稿可能也在使用这个目录，将保留原图。",
+    "conflict": "目标已存在或目录无法安全迁移。",
+    "changed": "文稿已发生变化，请核对后重试。",
+    "encoding": "无法保留原文件编码，未移动文件。",
+    "differentDrive": "相对图片路径无法跨盘符，请选择同一盘符的目录。",
+    "invalidPath": "文稿或图片路径无效。",
+    "keep": "保留原图",
+    "move": "迁移图片目录",
+    "note": "保留原图时只更新必要的相对路径。迁移目录前请确认项目外没有其他引用。"
+  },
   "menu": {
     "counter": {
       "words": "字数",

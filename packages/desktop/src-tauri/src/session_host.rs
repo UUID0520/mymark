@@ -39,6 +39,7 @@ use crate::i18n::{
     get_current_language, get_supported_languages, get_system_locale, is_language_supported,
     load_translations, match_supported_language, set_language, t, t_with,
 };
+use crate::image_move::{ImageChoice, ImageMove};
 use crate::keyboard::{get_keyboard_info, KeybindingsManager};
 use crate::lock_unpoisoned;
 use crate::markdown::{
@@ -3067,20 +3068,7 @@ impl SessionHost {
         if prepared.is_dir {
             detail = format!("{}\n{}", detail, t("sideBar.move.directoryContents"));
         }
-        let confirm_btn = t("sideBar.move.confirm");
-        let cancel_btn = t("dialog.cancel");
-        let confirmed = show_confirm_dialog_async(
-            app,
-            app.get_webview_window(label).as_ref(),
-            &format!("{}\n\n{}", question, detail),
-            &confirm_btn,
-            &cancel_btn,
-            MessageDialogKind::Warning,
-        )
-        .await;
-        if !confirmed {
-            return json!({ "status": "canceled" });
-        }
+        let confirmation = format!("{question}\n\n{detail}");
 
         let src_c = prepared.source.clone();
         let dest_c = prepared.destination.clone();
@@ -3092,7 +3080,7 @@ impl SessionHost {
         let sid_c = sid.clone();
 
         match self
-            .move_resource_now(app, &sid, &src_c, &dest_c, move || {
+            .move_resource_now(app, &sid, &src_c, &dest_c, Some(confirmation), move || {
                 let checked = prepare_sidebar_move(&root_c, &req_src, &req_target)?;
                 if checked.source != src_inner || checked.destination != dest_inner {
                     return Err(sidebar_move_reason_message("invalidTarget"));
@@ -3101,7 +3089,8 @@ impl SessionHost {
             })
             .await
         {
-            Ok(()) => json!({ "status": "moved", "destination": prepared.destination }),
+            Ok(true) => json!({ "status": "moved", "destination": prepared.destination }),
+            Ok(false) => json!({ "status": "canceled" }),
             Err(msg) => {
                 let _ = sid_c;
                 json!({ "status": "failed", "message": msg })
@@ -3132,6 +3121,62 @@ impl SessionHost {
         Ok(())
     }
 
+    async fn prepare_image_move(
+        &self,
+        label: &str,
+        source: &str,
+        target: &str,
+        document: Option<&DocumentSnapshot>,
+    ) -> Result<Option<ImageMove>, String> {
+        if !crate::filesystem::has_markdown_extension(source) || !Path::new(source).is_file() {
+            return Ok(None);
+        }
+        let roots: Vec<PathBuf> = {
+            let reg = lock_unpoisoned(&self.windows);
+            reg.by_label
+                .get(label)
+                .into_iter()
+                .flat_map(|m| m.project_roots.roots.iter())
+                .filter(|r| r.status == "ready")
+                .map(|r| PathBuf::from(&r.pathname))
+                .collect()
+        };
+        let (live, baseline, open) = {
+            let svc = lock_unpoisoned(&self.service);
+            let live = document.map(|d| svc.documents.text(&d.id)).transpose()?;
+            let baseline = document.and_then(|d| svc.documents.baseline(&d.id));
+            let mut open = Vec::new();
+            for win in svc.get_state().session.windows {
+                for doc in win.documents {
+                    if let DocumentResource::File { location, .. } = doc.resource {
+                        if !is_same_path(&location.canonical_path, source) {
+                            if let Ok(body) = svc.documents.text(&doc.id) {
+                                open.push((PathBuf::from(location.canonical_path), body));
+                            }
+                        }
+                    }
+                }
+            }
+            (live, baseline, open)
+        };
+        let template = self
+            .preferences
+            .get_string("imageRelativeDirectoryName", "assets");
+        let src = PathBuf::from(source);
+        let dest = PathBuf::from(target);
+        let plan = tokio::task::spawn_blocking(move || {
+            ImageMove::prepare(&src, &dest, live.as_deref(), &template, &roots, &open)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        if let (Some(plan), Some(baseline)) = (&plan, &baseline) {
+            if !plan.matches_disk(baseline) {
+                return Err(t("imageMove.changed"));
+            }
+        }
+        Ok(plan)
+    }
+
     pub async fn move_resource<F>(
         &self,
         app: &AppHandle<Wry>,
@@ -3139,13 +3184,13 @@ impl SessionHost {
         source: &str,
         target: &str,
         move_fn: F,
-    ) -> Result<(), String>
+    ) -> Result<bool, String>
     where
         F: FnOnce() -> Result<(), String> + Send + 'static,
     {
         let op_lock = self.window_op_lock(session_id);
         let _guard = op_lock.lock().await;
-        self.move_resource_now(app, session_id, source, target, move_fn)
+        self.move_resource_now(app, session_id, source, target, None, move_fn)
             .await
     }
 
@@ -3155,8 +3200,9 @@ impl SessionHost {
         session_id: &str,
         source: &str,
         target: &str,
+        confirmation: Option<String>,
         move_fn: F,
-    ) -> Result<(), String>
+    ) -> Result<bool, String>
     where
         F: FnOnce() -> Result<(), String> + Send + 'static,
     {
@@ -3195,16 +3241,43 @@ impl SessionHost {
                 .unwrap_or_default()
         };
 
-        if affected.is_empty() {
-            tokio::task::spawn_blocking(move_fn)
-                .await
-                .map_err(|e| e.to_string())??;
-            self.app_menu
-                .relocate_recently_used_documents(app, source, target);
-            return Ok(());
+        if !affected.is_empty() {
+            self.request_checkpoint(app, session_id, None).await?;
         }
-
-        let _ = self.request_checkpoint(app, session_id, None).await?;
+        let plan = self
+            .prepare_image_move(&label, source, target, affected.first().map(|(d, _)| d))
+            .await?;
+        let choice = if let Some(plan) = &plan {
+            self.check_sidebar_move_available(session_id, source, target)?;
+            let message = confirmation.unwrap_or_else(|| format!("{source}\n→ {target}"));
+            let Some(choice) = choose_image_move(app, &label, &message, plan).await else {
+                return Ok(false);
+            };
+            if let Some((doc, _)) = affected.first() {
+                self.request_checkpoint(app, session_id, None).await?;
+                let current = lock_unpoisoned(&self.service).documents.text(&doc.id)?;
+                if current != plan.previous {
+                    return Err(t("imageMove.changed"));
+                }
+            }
+            choice
+        } else {
+            if let Some(message) = confirmation {
+                let confirmed = show_confirm_dialog_async(
+                    app,
+                    app.get_webview_window(&label).as_ref(),
+                    &message,
+                    &t("sideBar.move.confirm"),
+                    &t("dialog.cancel"),
+                    MessageDialogKind::Warning,
+                )
+                .await;
+                if !confirmed {
+                    return Ok(false);
+                }
+            }
+            ImageChoice::Keep
+        };
         {
             let svc = lock_unpoisoned(&self.service);
             if affected.iter().any(|(d, _)| svc.has_pending_save(&d.id)) {
@@ -3228,13 +3301,16 @@ impl SessionHost {
             .with_blocked_writes(numeric_id, &affected_ids, || async {
                 self.watcher
                     .push_deletion_barrier(numeric_id, old_paths.clone());
-                let move_res = tokio::task::spawn_blocking(move_fn)
+                let move_res = tokio::task::spawn_blocking(move || match plan {
+                    Some(plan) => plan.execute(choice, move_fn).map(Some),
+                    None => move_fn().map(|()| None),
+                })
                     .await
                     .map_err(|e| e.to_string())
                     .and_then(|r| r);
                 self.watcher
                     .pop_deletion_barrier(numeric_id, &old_paths, move_res.is_err());
-                move_res?;
+                let image_edit = move_res?;
 
                 for (doc, dest) in &affected {
                     let prev_path = match &doc.resource {
@@ -3249,14 +3325,21 @@ impl SessionHost {
                         .unwrap_or("Untitled")
                         .to_string();
 
-                    let (relocated_doc, rev, persist_ok) = {
+                    let (relocated_doc, rev, content_rev, persist_ok) = {
                         let mut svc = lock_unpoisoned(&self.service);
-                        let pres = svc.relocate_document(session_id, &doc.id, new_loc, title)?;
+                        let pres = svc.relocate_document(
+                            session_id,
+                            &doc.id,
+                            new_loc,
+                            title,
+                            image_edit.as_ref(),
+                        )?;
                         let rdoc = svc.documents.get(&doc.id)?;
                         let rev = svc.get_state().revision;
                         (
                             rdoc,
                             rev,
+                            svc.documents.revision(&doc.id)?,
                             matches!(pres, PersistResult::Persisted { .. }),
                         )
                     };
@@ -3282,7 +3365,11 @@ impl SessionHost {
                     }
 
                     if let Some(win) = app.get_webview_window(&label) {
-                        emit_to_window(&win, "mt::state::document-relocated", (relocated_doc, rev));
+                        emit_to_window(
+                            &win,
+                            "mt::state::document-relocated",
+                            (relocated_doc, rev, image_edit.as_ref(), content_rev),
+                        );
                     }
                     if !persist_ok {
                         self.report_session_error(
@@ -3299,7 +3386,7 @@ impl SessionHost {
         res?;
         self.app_menu
             .relocate_recently_used_documents(app, source, target);
-        Ok(())
+        Ok(true)
     }
 
     pub async fn rename_document(
@@ -3362,11 +3449,13 @@ impl SessionHost {
 
         let src_c = source.clone();
         let tgt_c = target.clone();
-        self.move_resource(app, &sid, &source, &target, move || {
+        let moved = self.move_resource(app, &sid, &source, &target, move || {
             rename_file_or_dir(Path::new(&src_c), Path::new(&tgt_c), replace)
         })
         .await?;
-        self.app_menu.add_recently_used_document(app, &target);
+        if moved {
+            self.app_menu.add_recently_used_document(app, &target);
+        }
         Ok(())
     }
 
@@ -3923,6 +4012,82 @@ impl SessionHost {
                 let picked = show_pick_folder_async(app, Some(window), None).await;
                 Ok(picked.map(Value::String).unwrap_or(Value::Null))
             }
+            "mt::drafts::list" => {
+                let store = RecoveryStore::new(&self.env.paths.user_data_path);
+                let drafts = tokio::task::spawn_blocking(move || store.list_drafts())
+                    .await
+                    .map_err(|e| e.to_string())??;
+                serde_json::to_value(drafts).map_err(|e| e.to_string())
+            }
+            "mt::drafts::preview" | "mt::drafts::open-copy" | "mt::drafts::save-copy" => {
+                let key: DraftKey =
+                    serde_json::from_value(args.first().cloned().unwrap_or_default())
+                        .map_err(|e| e.to_string())?;
+                let store = RecoveryStore::new(&self.env.paths.user_data_path);
+                let (summary, markdown) =
+                    tokio::task::spawn_blocking(move || store.read_draft(&key))
+                        .await
+                        .map_err(|e| e.to_string())??;
+                if channel == "mt::drafts::preview" {
+                    return Ok(Value::String(markdown));
+                }
+                if channel == "mt::drafts::open-copy" {
+                    let (editor, sid) = {
+                        let reg = lock_unpoisoned(&self.windows);
+                        let editor = if session_id.is_some() {
+                            label.clone()
+                        } else {
+                            reg.active_editor_label()
+                                .ok_or_else(|| t("drafts.noEditor"))?
+                        };
+                        let sid = reg
+                            .by_label
+                            .get(&editor)
+                            .and_then(|m| m.session_id.clone())
+                            .ok_or_else(|| t("drafts.noEditor"))?;
+                        (editor, sid)
+                    };
+                    self.register_new_document(app, &sid, "", &markdown, true)
+                        .await?;
+                    if let Some(win) = app.get_webview_window(&editor) {
+                        let _ = win.set_focus();
+                    }
+                    return Ok(Value::Bool(true));
+                }
+                let filename = summary
+                    .path
+                    .as_deref()
+                    .map(Path::new)
+                    .and_then(|path| {
+                        let stem = path.file_stem()?.to_str()?;
+                        Some(path.with_file_name(format!("{}-{}.md", stem, t("drafts.suffix"))))
+                    })
+                    .unwrap_or_else(|| PathBuf::from(t("drafts.defaultName")));
+                let Some(target) = show_save_dialog_async(
+                    app,
+                    Some(window),
+                    Some(&t("drafts.save")),
+                    Some(&filename),
+                    &[DialogFilterInput {
+                        name: "Markdown".into(),
+                        extensions: vec!["md".into()],
+                    }],
+                )
+                .await
+                else {
+                    return Ok(Value::Null);
+                };
+                tokio::task::spawn_blocking(move || {
+                    let path = Path::new(&target);
+                    if path.exists() {
+                        return Err(t("drafts.fileExists"));
+                    }
+                    save_draft_copy(path, &markdown)?;
+                    Ok::<_, String>(Value::String(target))
+                })
+                .await
+                .map_err(|e| e.to_string())?
+            }
             "mt::get-recently-used-documents" => {
                 let recent = self.recent_docs.clone();
                 let docs: Vec<RecentDocument> =
@@ -4148,17 +4313,18 @@ impl SessionHost {
                 let dest = arg_str(&args, 1);
                 let src_c = src.clone();
                 let dest_c = dest.clone();
-                if let Some(sid) = session_id {
+                let moved = if let Some(sid) = session_id {
                     self.move_resource(app, &sid, &src, &dest, move || {
                         move_path_no_overwrite(&src_c, &dest_c)
                     })
-                    .await?;
+                    .await?
                 } else {
                     tokio::task::spawn_blocking(move || move_path_no_overwrite(&src_c, &dest_c))
                         .await
                         .map_err(|e| e.to_string())??;
-                }
-                Ok(Value::Null)
+                    true
+                };
+                Ok(Value::Bool(moved))
             }
             "mt::fs::output-file" => {
                 let p = arg_str(&args, 0);
@@ -4936,9 +5102,18 @@ impl SessionHost {
                     .unwrap_or("")
                     .to_string();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(err) = host.rename_document(&app_c, &label, &doc_id, &new_path).await
-                    {
+                    let result = host
+                        .rename_document(&app_c, &label, &doc_id, &new_path)
+                        .await;
+                    if let Err(err) = result {
                         log::error!("Rename document failed: {}", err);
+                        show_error_with_copy_dialog(
+                            &app_c,
+                            Some(&win_c),
+                            &t("menu.file.rename"),
+                            &err,
+                        )
+                        .await;
                     }
                 });
             }
@@ -4950,8 +5125,16 @@ impl SessionHost {
                     .unwrap_or("")
                     .to_string();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(err) = host.move_document(&app_c, &label, &doc_id).await {
+                    let result = host.move_document(&app_c, &label, &doc_id).await;
+                    if let Err(err) = result {
                         log::error!("Move document failed: {}", err);
+                        show_error_with_copy_dialog(
+                            &app_c,
+                            Some(&win_c),
+                            &t("menu.file.moveTo"),
+                            &err,
+                        )
+                        .await;
                     }
                 });
             }
@@ -5379,6 +5562,9 @@ impl SessionHost {
                 let a = app.clone();
                 let w = win.clone();
                 tauri::async_runtime::spawn(async move { h.cmd_open_folder(&a, &w).await });
+            }
+            "file.recover-drafts" => {
+                emit_to_window(win, "mt::show-drafts", ());
             }
             "file.open-recent-more" => {
                 emit_to_window(win, "mt::execute-command-by-id", "file.quick-open-recent");
@@ -6850,6 +7036,86 @@ async fn show_save_dialog_async(
         .flatten()
         .and_then(|fp| fp.into_path().ok())
         .map(|p| clean_path_string(&p))
+}
+
+async fn choose_image_move(
+    app: &AppHandle<Wry>,
+    label: &str,
+    message: &str,
+    plan: &ImageMove,
+) -> Option<ImageChoice> {
+    let summary = t_with(
+        "imageMove.summary",
+        &[("count", &plan.paths.len().to_string())],
+    );
+    let preview = plan
+        .paths
+        .iter()
+        .take(5)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut text = format!("{message}\n\n{summary}\n{preview}");
+    if plan.paths.len() > 5 {
+        text.push_str("\n…");
+    }
+    let keep = t("imageMove.keep");
+    let cancel = t("dialog.cancel");
+    let parent = app.get_webview_window(label);
+    if !plan.can_move() {
+        if plan.folder.is_some() {
+            text.push_str("\n\n");
+            text.push_str(&t(if plan.shared {
+                "imageMove.shared"
+            } else {
+                "imageMove.conflict"
+            }));
+        }
+        text.push_str(&format!("\n\n{}", t("imageMove.note")));
+        let confirmed = show_confirm_dialog_async(
+            app,
+            parent.as_ref(),
+            &text,
+            &keep,
+            &cancel,
+            MessageDialogKind::Info,
+        )
+        .await;
+        return confirmed.then_some(ImageChoice::Keep);
+    }
+    let (old, new) = plan.folder.as_ref()?;
+    let question = t_with(
+        "imageMove.folder",
+        &[
+            ("source", &clean_path_string(old)),
+            ("destination", &clean_path_string(new)),
+        ],
+    );
+    let migrate = t("imageMove.move");
+    let (tx, rx) = oneshot::channel();
+    let mut builder = app
+        .dialog()
+        .message(format!("{text}\n\n{question}\n{}", t("imageMove.note")))
+        .title(t("imageMove.title"))
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            keep.clone(),
+            migrate.clone(),
+            cancel,
+        ));
+    if let Some(win) = parent.as_ref() {
+        builder = builder.parent(win);
+    }
+    builder.show_with_result(move |res| {
+        let _ = tx.send(res);
+    });
+    match rx.await.ok()? {
+        MessageDialogResult::Yes => Some(ImageChoice::Keep),
+        MessageDialogResult::No => Some(ImageChoice::Move),
+        MessageDialogResult::Custom(s) if s == keep => Some(ImageChoice::Keep),
+        MessageDialogResult::Custom(s) if s == migrate => Some(ImageChoice::Move),
+        _ => None,
+    }
 }
 
 async fn show_confirm_dialog_async(

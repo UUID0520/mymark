@@ -181,7 +181,12 @@ describe('getCssForOptions', () => {
     const styledHtml = await getCssForOptions({ type: 'styledHtml' })
 
     expect(printable).toContain('@media print{@page{')
+    expect(printable).toContain('margin: 20mm 15mm 20mm 15mm')
     expect(styledHtml).not.toContain('@media print')
+    for (const type of ['png', 'jpeg']) {
+      const image = await getCssForOptions({ type })
+      expect(image).not.toContain('@media print')
+    }
   })
 })
 

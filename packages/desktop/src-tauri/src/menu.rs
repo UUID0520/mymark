@@ -1047,6 +1047,7 @@ impl AppMenuManager {
         recent_sub.append(&clr)?;
         recent_items.push(clr);
 
+        let drafts = new_item(app, "file.recover-drafts", &t("drafts.title"), true, None)?;
         let save = new_item(app, "file.save", &t("menu.file.save"), true, kb.get_accelerator("file.save"))?;
         let save_as = new_item(app, "file.save-as", &t("menu.file.saveAs"), true, kb.get_accelerator("file.save-as"))?;
         let auto_save_chk = new_check(app, "file.auto-save", &t("menu.file.autoSave"), true, auto_save, None)?;
@@ -1094,6 +1095,7 @@ impl AppMenuManager {
             .item(&open_file)
             .item(&open_folder)
             .item(&recent_sub)
+            .item(&drafts)
             .separator()
             .item(&save)
             .item(&save_as)
@@ -1508,6 +1510,7 @@ impl AppMenuManager {
                 tpl_item("file.open-file", t("menu.file.openFile"), true, kb.get_accelerator("file.open-file")),
                 tpl_item("file.open-folder", t("menu.file.openFolder"), true, kb.get_accelerator("file.open-folder")),
                 tpl_submenu("file.open-recent", t("menu.file.openRecent"), true, recent_items),
+                tpl_item("file.recover-drafts", t("drafts.title"), true, None),
                 tpl_separator(),
                 tpl_item("file.save", t("menu.file.save"), effective_enabled(flags, "saveMenuItem", true), kb.get_accelerator("file.save")),
                 tpl_item("file.save-as", t("menu.file.saveAs"), effective_enabled(flags, "saveAsMenuItem", true), kb.get_accelerator("file.save-as")),

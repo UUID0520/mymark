@@ -19,7 +19,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": ["nsis", "dmg", "deb", "rpm", "appimage"],
     "icon": [
       "../build/icons/32x32/mymark.png",
       "../build/icons/128x128/mymark.png",
