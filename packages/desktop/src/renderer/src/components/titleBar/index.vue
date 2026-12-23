@@ -34,14 +34,20 @@
           />
           <span
             class="path"
+            dir="ltr"
+            :title="pathname || filename"
             :data-tauri-drag-region="isDraggableTitleBar ? '' : undefined"
           >
-            <bdi dir="ltr">
+            <span
+              v-if="paths.length"
+              class="path-directories"
+            >
               <span
                 v-for="(path, index) of paths"
                 :key="index"
+                class="path-segment"
               >
-                {{ path }}
+                <bdi class="path-segment-name">{{ path }}</bdi>
                 <el-icon
                   class="path-arrow"
                   :size="12"
@@ -49,14 +55,14 @@
                   <ArrowRight />
                 </el-icon>
               </span>
-              <span
-                class="filename"
-                :class="{ isOsx: platform === 'darwin' }"
-                :data-tauri-no-drag="platform === 'darwin' ? '' : undefined"
-                @click="rename"
-              >
-                {{ filename }}
-              </span>
+            </span>
+            <bdi
+              class="filename"
+              :class="{ isOsx: platform === 'darwin' }"
+              :data-tauri-no-drag="platform === 'darwin' ? '' : undefined"
+              @click="rename"
+            >
+              {{ filename }}
             </bdi>
           </span>
         </span>
@@ -411,22 +417,40 @@ div.title > span {
   justify-content: center;
 }
 
-/* Workaround for GH#339: the RTL context clips an over-long path from the left
-   so the filename stays visible. The save dot is a sibling rather than a child
-   so that clipping can never swallow it. */
 div.title > span > .path {
-  direction: rtl;
-  overflow: hidden;
-  text-overflow: clip;
+  display: inline-flex;
+  align-items: center;
   white-space: nowrap;
   min-width: 0;
 }
 
-/* The RTL context above only exists to clip long paths from the left. Isolating
-   each segment keeps an RTL folder name from dragging its separator — or the
-   segments around it — out of order. */
-div.title > span > .path > bdi > span {
-  unicode-bidi: isolate;
+.path-directories,
+.path-segment {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.path-segment {
+  gap: 3px;
+  padding-inline-end: 3px;
+}
+
+.path-segment-name,
+.filename {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.path-arrow {
+  flex: none;
+}
+
+.filename {
+  flex: none;
+  max-width: 100%;
 }
 
 .title-bar .title .filename.isOsx:hover {

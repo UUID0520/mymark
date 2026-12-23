@@ -45,6 +45,7 @@ export interface UserPreferences extends RecoveryPreferences {
   editorFontFamily: string
   fontSize: number
   lineHeight: number
+  readingSpeed: number
   wrapCodeBlocks: boolean
   editorLineWidth: string
   codeFontSize: number

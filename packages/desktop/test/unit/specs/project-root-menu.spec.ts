@@ -7,7 +7,7 @@ import type { ContextMenuItem } from '@/contextMenu/popupMenu'
 describe('root folder context menu (#2222)', () => {
   it('unloads roots without exposing disk deletion, rename or cut', () => {
     const remove = vi.fn()
-    showRootContextMenu({ clientX: 1, clientY: 2 }, false, true, remove, vi.fn())
+    showRootContextMenu({ clientX: 1, clientY: 2 }, false, 'ready', remove, vi.fn())
     const items = popup.mock.lastCall?.[0] as ContextMenuItem[]
     const labels = items.map((item) => item.label)
     expect(labels).toContain('Remove from Sidebar')
@@ -21,10 +21,27 @@ describe('root folder context menu (#2222)', () => {
 
   it('allows unavailable roots to retry or be removed without offering file creation', () => {
     const retry = vi.fn()
-    showRootContextMenu({ clientX: 1, clientY: 2 }, true, false, vi.fn(), retry)
+    showRootContextMenu({ clientX: 1, clientY: 2 }, true, 'unavailable', vi.fn(), retry)
     const items = popup.mock.lastCall?.[0] as ContextMenuItem[]
     expect(items.map((item) => item.label)).not.toContain('New File')
     items.find((item) => item.label === 'Retry')?.click?.()
     expect(retry).toHaveBeenCalledOnce()
+  })
+
+  it('refreshes an available folder through its root menu', () => {
+    const refresh = vi.fn()
+    showRootContextMenu({ clientX: 1, clientY: 2 }, true, 'ready', vi.fn(), refresh)
+    const items = popup.mock.lastCall?.[0] as ContextMenuItem[]
+    expect(items.map((item) => item.label)).not.toContain('Retry')
+    items.find((item) => item.label === 'Refresh Folder')?.click?.()
+    expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it('offers neither refresh nor retry while a scan is running', () => {
+    showRootContextMenu({ clientX: 1, clientY: 2 }, false, 'loading', vi.fn(), vi.fn())
+    const items = popup.mock.lastCall?.[0] as ContextMenuItem[]
+    expect(items.map((item) => item.label)).not.toContain('Refresh Folder')
+    expect(items.map((item) => item.label)).not.toContain('Retry')
+    expect(items.map((item) => item.label)).not.toContain('New File')
   })
 })

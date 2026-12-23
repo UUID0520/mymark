@@ -1,6 +1,9 @@
 use serde::Deserialize;
 use tauri::WebviewWindow;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PdfExportOptions {
@@ -16,6 +19,8 @@ pub struct PdfExportOptions {
     pub header: Option<serde_json::Value>,
     pub footer: Option<serde_json::Value>,
     pub header_footer_styled: Option<bool>,
+    #[cfg(target_os = "macos")]
+    bookmark_outline: Option<macos::BookmarkOutline>,
 }
 
 pub fn mm_to_inches(mm: f64) -> f64 {
@@ -185,7 +190,11 @@ pub async fn export_window_to_pdf(
 
         rx.await.map_err(|_| "PrintToPdf channel dropped".to_string())?
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::export_pdf(window, output_path, opts).await
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (window, output_path, opts);
         Err("PDF export requires WebView2 on Windows or native print fallback".into())

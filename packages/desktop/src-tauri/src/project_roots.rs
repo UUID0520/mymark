@@ -140,6 +140,9 @@ impl ProjectRoots {
 
     pub fn retry(&mut self, key: &str) -> Option<(ProjectRootsSnapshot, Option<ProjectRoot>, String)> {
         let idx = self.roots.iter().position(|r| r.key == key)?;
+        if self.roots[idx].status == "loading" {
+            return None;
+        }
         let old_pathname = self.roots[idx].pathname.clone();
         let new_token = Uuid::new_v4().to_string();
         self.roots[idx].watch_token = new_token.clone();
@@ -283,9 +286,15 @@ mod tests {
         assert_eq!(prev_paths.len(), 1);
         let r2 = added_rep.unwrap();
 
+        assert!(pr.retry(&r2.key).is_none());
+        pr.set_status(&r2.key, &r2.watch_token, "ready", None).unwrap();
         let (retry_snap, watch_root, _) = pr.retry(&r2.key).unwrap();
         assert_eq!(retry_snap.reason, "status");
-        assert!(watch_root.is_some());
+        let reopened = watch_root.unwrap();
+        assert_eq!(reopened.status, "loading");
+        assert_ne!(reopened.watch_token, r2.watch_token);
+        assert!(pr.retry(&r2.key).is_none());
+        assert!(pr.set_status(&r2.key, &r2.watch_token, "ready", None).is_none());
 
         let (rem_snap, removed) = pr.remove(&r2.key).unwrap();
         assert_eq!(rem_snap.reason, "remove");

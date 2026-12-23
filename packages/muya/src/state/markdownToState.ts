@@ -11,7 +11,7 @@ import type {
     TState,
 } from './types';
 import { firstWordOfInfo, parseFenceLine } from '../utils';
-import { createDiagramState, diagramTypeOfLang } from '../utils/diagram/fence';
+import { diagramStateOfFence } from '../utils/diagram/fence';
 import { toListDelimiter } from '../utils/listMarker';
 import logger from '../utils/logger';
 import { lexBlock } from '../utils/marked';
@@ -483,9 +483,9 @@ export class MarkdownToState {
             value = value.replace(/\n+$/, '').replace(/^\n+/, '');
         }
 
-        const diagramType = diagramTypeOfLang(lang);
-        if (diagramType)
-            return createDiagramState(diagramType, value);
+        const diagram = diagramStateOfFence(lang, value);
+        if (diagram)
+            return diagram;
 
         // walkTokens adds 'fenced', which marked's declared codeBlockStyle type omits.
         const isFenced = (codeBlockStyle as 'indented' | 'fenced' | undefined) === 'fenced';

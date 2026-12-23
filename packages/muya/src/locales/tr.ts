@@ -5,6 +5,7 @@ export const tr = {
         'Copy failed': 'Kopyalama başarısız oldu. Lütfen tekrar deneyin.',
         'Read-only document': 'Salt okunur belge',
         'Document': 'Belge',
+        'Table of contents': 'İçindekiler',
         'GitHub Alerts': 'GitHub uyarıları',
         'GitHub Alert: NOTE': 'GitHub uyarısı: NOTE',
         'GitHub Alert: TIP': 'GitHub uyarısı: TIP',

@@ -2,6 +2,28 @@ import { rewriteHtmlAssetUrls } from '@/platform'
 
 const IMAGE_LOAD_TIMEOUT_MS = 5000
 
+const insertBookmarkMarkers = (container: HTMLElement) => {
+  const headings = Array.from(
+    container.querySelectorAll('article.markdown-body :is(h1, h2, h3, h4, h5, h6)'),
+    heading => ({ heading, title: heading.textContent?.trim() ?? '' })
+  ).filter(({ title }) => title.length > 0)
+  if (!headings.length) return undefined
+
+  const token = crypto.randomUUID()
+  const entries = headings.map(({ heading, title }, index) => {
+    const marker = document.createElement('a')
+    // WebKit preserves the annotation's page and coordinates through pagination.
+    marker.href = `https://mymark.invalid/pdf-bookmark/${token}/${index}`
+    marker.className = 'pdf-bookmark-marker'
+    marker.setAttribute('aria-hidden', 'true')
+    marker.tabIndex = -1
+    marker.textContent = '\u00a0'
+    heading.prepend(marker)
+    return { level: Number(heading.tagName.slice(1)), title }
+  })
+  return { token, entries }
+}
+
 class MarkdownPrint {
   private container: HTMLElement | null = null
   private afterPrintHandler: (() => void) | null = null
@@ -37,7 +59,7 @@ class MarkdownPrint {
    *   of `.editor-wrapper`, so RTL documents print LTR unless we set it here
    *   (#4833). LTR is the default and stays implicit.
    */
-  async renderMarkdown(html: string, dir?: string): Promise<void> {
+  async renderMarkdown(html: string, dir?: string, options: { includePdfBookmarks?: boolean } = {}) {
     this.clearup()
     const printContainer = document.createElement('article')
     printContainer.classList.add('print-container')
@@ -47,6 +69,7 @@ class MarkdownPrint {
     this.container = printContainer
     // Rewrite local `file://` image URLs before parsing HTML so WebView never rejects them.
     printContainer.innerHTML = rewriteHtmlAssetUrls(html)
+    const bookmarks = options.includePdfBookmarks ? insertBookmarkMarkers(printContainer) : undefined
 
     document.body.appendChild(printContainer)
 
@@ -61,6 +84,7 @@ class MarkdownPrint {
       ...images.map((img) => this.waitForImage(img))
     ])
     await document.fonts.ready
+    return bookmarks
   }
 
   clearup(): void {

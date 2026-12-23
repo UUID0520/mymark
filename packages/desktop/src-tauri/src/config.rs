@@ -75,7 +75,7 @@ pub fn markdown_inclusions() -> Vec<String> {
 
 pub fn export_extension(export_type: &str) -> Option<&'static str> {
     match export_type {
-        "styledHtml" => Some(".html"),
+        "styledHtml" | "html" => Some(".html"),
         "pdf" => Some(".pdf"),
         "png" => Some(".png"),
         "jpeg" => Some(".jpg"),

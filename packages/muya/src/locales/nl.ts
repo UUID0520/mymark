@@ -5,6 +5,7 @@ export const nl = {
         'Copy failed': 'Kopiëren mislukt. Probeer het opnieuw.',
         'Read-only document': 'Alleen-lezen document',
         'Document': 'Document',
+        'Table of contents': 'Inhoudsopgave',
         'GitHub Alerts': 'GitHub-meldingen',
         'GitHub Alert: NOTE': 'GitHub-melding: NOTE',
         'GitHub Alert: TIP': 'GitHub-melding: TIP',

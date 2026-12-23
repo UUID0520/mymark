@@ -86,8 +86,9 @@
     "type": "string"
   },
   "language": {
-    "description": "General--The language MarkText uses. No default on purpose: the language is auto-detected from the system locale on first start (after app ready), so a schema default would always win over detection.",
-    "type": "string"
+    "description": "General--The interface language.",
+    "type": "string",
+    "default": "zh-CN"
   },
   "editorFontFamily": {
     "description": "Editor--Editor font family. Empty uses the built-in fallback fonts.",
@@ -108,6 +109,12 @@
     "maximum": 2,
     "minimum": 1.2,
     "default": 1.6
+  },
+  "readingSpeed": {
+    "description": "Appearance--Reading speed in words per minute.",
+    "type": "number",
+    "minimum": 1,
+    "default": 200
   },
   "wrapCodeBlocks": {
     "description": "Editor--Wrap text inside code blocks",

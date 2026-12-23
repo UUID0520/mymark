@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   type TauriAppHandle,
   attachErrorCollector,
@@ -152,5 +154,36 @@ test.describe('05 — Preferences window, language selector (en / zh-CN), and li
     expect(editorErrs.consoleErrors).toEqual([])
     expect(prefErrs.pageErrors).toEqual([])
     expect(prefErrs.consoleErrors).toEqual([])
+  })
+
+  test('changing reading speed updates the live estimate and persists the preference', async() => {
+    const fixture = test.info().outputPath('fixture')
+    mkdirSync(fixture, { recursive: true })
+    const file = join(fixture, 'reading-speed.md')
+    writeFileSync(file, `${Array.from({ length: 600 }, () => 'word').join(' ')}\n`)
+    app = await launchTauriApp({ args: [file], preferences: { language: 'en' } })
+    const { page, browser, userDataDir } = app
+    const trigger = page.locator('.document-statistics-trigger')
+    const values = page.locator('.document-statistics-popover .document-statistics__summary-value')
+    await trigger.hover()
+    await expect(values.first()).toHaveText('3')
+    await expect(values.nth(2)).toHaveText('600')
+
+    await mtExecuteCommand(page, 'file.preferences')
+    const preferences = await waitForNewPage(browser, (target) => target.url().includes('#/preference'))
+    await preferences.locator('.pref-sidebar .category .item', { hasText: 'Appearance' }).click()
+    const speed = preferences.locator('#setting-readingSpeed').getByRole('spinbutton')
+    await expect(speed).toHaveValue('200')
+    await speed.fill('300')
+    await speed.press('Tab')
+    await expect
+      .poll(() => JSON.parse(readFileSync(join(userDataDir, 'preferences.json'), 'utf8')).readingSpeed)
+      .toBe(300)
+
+    await preferences.close()
+    await page.bringToFront()
+    await trigger.hover()
+    await expect(values.first()).toHaveText('2')
+    await expect(values.nth(2)).toHaveText('600')
   })
 })

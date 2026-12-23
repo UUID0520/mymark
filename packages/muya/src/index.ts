@@ -6,6 +6,7 @@ export type { ILocale } from './i18n/types';
 
 export { de, en, es, fr, it, ja, ko, nl, pl, pt, ru, tr, zhCN, zhTW } from './locales';
 export { Muya } from './muya';
+export type { TTableEditAction } from './muya';
 export type { IMatch, IReplaceOption, ISearchOption } from './search/types';
 export type { IIndexCursor } from './selection/offsetCursor';
 export { SelectionDirection, SelectionType } from './selection/types';

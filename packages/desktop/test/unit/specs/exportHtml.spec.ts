@@ -40,6 +40,61 @@ import { exportStyledHTML } from '@/util/exportHtml'
 // calls `new MarkdownToHtml(md).generate(...)` with no muya.
 const NO_MUYA = null as unknown as Parameters<typeof exportStyledHTML>[0]
 
+describe('HTML export presentation', () => {
+  it('exports an HTML document without generated stylesheets, retaining native HTML structure', async() => {
+    const markdown = [
+      '---', 'internal: hidden metadata', '---', '', '# Guide', '',
+      '| Item | Count |', '| --- | --- |', '| One | 2 |', '',
+      '[Reference](https://example.com/reference)'
+    ].join('\n')
+    const html = await exportStyledHTML(NO_MUYA, markdown, {
+      includeStyles: false,
+      extraCss: 'body { color: magenta; }',
+      title: 'Guide & reference',
+      dir: 'rtl'
+    })
+    const exported = new DOMParser().parseFromString(html, 'text/html')
+    expect(exported.title).toBe('Guide & reference')
+    expect(exported.documentElement.dir).toBe('rtl')
+    expect(exported.querySelector('style, link[rel="stylesheet"]')).toBeNull()
+    expect(exported.querySelector('pre.front-matter')).toBeNull()
+    expect(exported.querySelector('h1#guide')?.textContent).toBe('Guide')
+    expect(exported.querySelector('table tbody td')?.textContent).toBe('One')
+    expect(exported.querySelector('a')?.getAttribute('href')).toBe('https://example.com/reference')
+  })
+
+  it('builds a styled outline linked to the precise exported headings without a body TOC marker', async() => {
+    const html = await exportStyledHTML(NO_MUYA, '# Guide\n\n## Repeated\n\n## Repeated', {
+      outlineLabel: 'Outline'
+    })
+    const exported = new DOMParser().parseFromString(html, 'text/html')
+    const sidebar = exported.querySelector('.export-outline[aria-label="Outline"]')
+    expect(sidebar?.closest('article')).toBeNull()
+    const anchors = Array.from(sidebar?.querySelectorAll('a') ?? [])
+    expect(anchors.map((anchor) => anchor.hash)).toEqual(['#guide', '#repeated', '#repeated-1'])
+    for (const anchor of anchors) {
+      expect(exported.getElementById(anchor.hash.slice(1))?.textContent).toBe(anchor.textContent)
+    }
+    expect(exported.querySelector('article .toc-container')).toBeNull()
+  })
+
+  it.each([true, false])('escapes export-only page text with includeStyles=%s', async(includeStyles) => {
+    const html = await exportStyledHTML(NO_MUYA, '# Original source', {
+      includeStyles,
+      htmlHeader: 'Team & project',
+      htmlFooter: 'Copyright 2026\n<script>intrusive()</script>'
+    })
+    const exported = new DOMParser().parseFromString(html, 'text/html')
+    expect(exported.querySelector('header.export-page-header')?.textContent).toBe('Team & project')
+    const footer = exported.querySelector('footer.export-page-footer')
+    expect(footer?.textContent).toContain('Copyright 2026')
+    expect(footer?.textContent).toContain('<script>intrusive()</script>')
+    expect(footer?.querySelector('br')).not.toBeNull()
+    expect(exported.querySelector('script')).toBeNull()
+    expect(exported.querySelector('h1')?.textContent).toBe('Original source')
+  })
+})
+
 describe('exportStyledHTML — wrapper parity', () => {
   it('emits a self-contained document: inline <style> blocks, no CDN <link>', async() => {
     const out = await exportStyledHTML(NO_MUYA, '# Hi\n\ntext', {})

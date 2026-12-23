@@ -1,10 +1,10 @@
 # Typora 桌面版功能清单
 
-本清单按使用场景归纳了 [1.14 稳定版](https://typora.io/releases/windows)的 91 项操作（A01–A91）和 [2.0 Beta](https://docs.typora.io/changelogs)的 24 项新增或变化（B01–B24）。点击功能名可查官方说明。
+本清单按使用场景归纳了 [1.14 稳定版](https://typora.io/releases/windows)的 91 项操作（A01–A91）和 [2.0 Beta](https://docs.typora.io/changelogs)的 24 项新增或变化（B01–B24）。点击功能名可查官方说明，MyMark 的实现情况见[功能对照表](./typora-comparison.md)。
 
-资料核对日期为 2026 年 12 月 20 日，范围涵盖 Windows、macOS 和 Linux 桌面版，未逐项上机实测。
+资料整理于 2026 年 12 月 20 日，范围涵盖 Windows、macOS 和 Linux 桌面版。12 月 21 日复核 P0 和主要差距时，参考了 1.14.18 稳定版发布说明与 2.0.0-beta5 更新记录。Typora 侧的行为以各条链接中的官方说明为依据。
 
-> **范围注释（2026-12-20）**：B16–B24（「AI、同步与扩展」，共 9 项）暂不纳入当前对照与排期范围，原文保留、仅作资料留存。
+> MyMark 当前以 A01–A91 为追平范围。2.0 Beta 的 B01–B24 暂缓，功能说明保留供查阅。MyMark 的验收步骤和默认快捷键见[操作实例](./typora-operation-examples.md)。
 
 Typora 把编辑和预览放在同一页面。写作时直接看到标题、表格和公式，光标移入行内格式时可以修改标记，保存的仍是普通 Markdown 文件。[编辑示例](https://support.typora.io/Quick-Start/)
 
@@ -101,7 +101,7 @@ Typora 把编辑和预览放在同一页面。写作时直接看到标题、表�
 | A42  | [图片尺寸](https://support.typora.io/Resize-Image/)           | 通过 HTML 的 `<img>` 设置显示宽高或缩放比例，保留原图尺寸。                                                |
 | A43  | [单图管理](https://support.typora.io/Images/)                 | 复制、移动或重命名图片。删除正文引用可保留原文件，右键「删除图片」会同时删除磁盘原图。                     |
 | A44  | [批量归档](https://support.typora.io/Images/)                 | 将文章里的图片统一复制或移动到新目录，下载远程图片并更新正文引用。                                         |
-| A45  | [文稿与图片联动](https://support.typora.io/What%27s-New-1.3/) | 在文件树内改名或移动当前文稿时，若图片目录按 `${filename}.assets` 等规则命名，可按提示一起迁移并更新引用。 |
+| A45  | [文稿与图片联动](https://support.typora.io/What%27s-New-1.3/#auto-move-image-folder) | 在文件树内改名或移动当前文稿时，若图片目录按 `${filename}.assets` 等规则命名，可按提示一起迁移并更新引用。macOS 上在 Finder 等应用外改名或移动文稿也可触发联动。 |
 | A46  | [图床上传](https://support.typora.io/Upload-Image/)           | 配置并测试 PicGo、iPic 或自定义命令后，可单张上传、批量上传本地图片或在插入时自动上传。                    |
 | A47  | [HTML 片段](https://support.typora.io/HTML/)                  | 预览行内 HTML、实体和块级 HTML，块级内容可在源码和渲染结果之间切换。                                       |
 | A48  | [媒体嵌入](https://support.typora.io/Media/)                  | 用 HTML 嵌入音频、视频和允许嵌入的网页。播放效果受媒体格式和目标网站限制。                                 |
@@ -151,7 +151,7 @@ Typora 把编辑和预览放在同一页面。写作时直接看到标题、表�
 | 编号 | 功能                                                              | 操作与适用条件                                                                                                 |
 | ---- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | A74  | [HTML 导出](https://support.typora.io/Export/)                    | 内置带样式和无样式两种 HTML 导出。前者可选择主题、添加大纲侧栏和自定义页面内容。                               |
-| A75  | [PDF 与打印](https://support.typora.io/Export/)                   | 直接打印或导出 PDF，可设纸张、页边距和主题。PDF 可根据标题生成[章节书签](https://support.typora.io/Outline/)。 |
+| A75  | [PDF 与打印](https://support.typora.io/Export/#pdf)               | 直接打印或导出 PDF，可设纸张、页边距和主题。PDF 可根据标题生成[章节书签](https://support.typora.io/Outline/#export-with-outline)。 |
 | A76  | [PDF 排版](https://support.typora.io/Export/)                     | 设置每个一级标题前分页，添加自定义封面、页眉页脚、页码和文档元数据。                                           |
 | A77  | [整篇导出为图片](https://support.typora.io/Export/)               | 选择输出宽度、字号、主题和图片质量，适合分享长图。                                                             |
 | A78  | [导入其他格式](https://support.typora.io/Install-and-Use-Pandoc/) | 安装 Pandoc 后可将 DOCX、EPUB、LaTeX、RST、Org、OPML 等文件转为 Markdown。                                     |

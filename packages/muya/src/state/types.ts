@@ -186,6 +186,7 @@ export interface IFrontmatterState {
 
 export interface IDiagramMeta {
     lang: string; // 'yaml' | 'json';
+    fenceLanguage?: string;
     type:
         | 'mermaid'
         | 'plantuml'

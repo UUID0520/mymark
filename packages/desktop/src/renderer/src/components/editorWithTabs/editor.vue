@@ -129,8 +129,10 @@ import {
   type IReplaceOption,
   type ISearchOption,
   type ISerializedHistory,
-  type IHeadingFoldState
+  type IHeadingFoldState,
+  type TTableEditAction
 } from '@muyajs/core'
+import { wysiwygEditCommands } from 'common/commands/wysiwyg'
 import { getMuyaLocale } from '@/util/muyaLocale'
 import { createMuyaShortcutResolvers } from '@/util/muyaShortcuts'
 import { useCommandCenterStore } from '@/store/commandCenter'
@@ -149,6 +151,7 @@ import { isMac, animatedScrollTo } from '@/util'
 import { moveImageToFolder, uploadImage } from '@/util/fileSystem'
 import { guessClipboardFilePath, copyImageToClipboard, readImagePng, clipboardImagePath } from '@/util/clipboard'
 import { dataURLToFile } from '@/util/dataURLToFile'
+import { getDocumentImageFolder } from '@/util/documentImageFolder'
 import type { PdfCssOptions } from '@/util/pdf'
 import {
   getTocHeadingScrollTop,
@@ -822,6 +825,9 @@ watch(
         // Save a source-markdown cursor before the source view mounts and moves focus.
         if (currentFile.value) {
           currentFile.value.muyaIndexCursor = editor.value.getCursorOffset() ?? null
+          if (!currentFile.value.viewState?.sourceSelection) {
+            currentFile.value.sourceViewportLine = editor.value.getViewportSourceLine() ?? undefined
+          }
         }
         // Capture the block-key caret too (same fresh selection getCursorOffset
         // reads) so the post-handoff undo can restore it — see
@@ -866,9 +872,9 @@ const imageAction = async (
   image: string | File,
   id: string | null,
   alt: string = ''
-): Promise<string> => {
+): Promise<string | null> => {
   if (!currentFile.value) return ''
-  const { filename, pathname: currentPathname } = currentFile.value
+  const { filename, pathname: currentPathname, markdown, isPendingCreation } = currentFile.value
 
   // A pasted screenshot / bitmap clipboard comes in as a `data:` URL string
   // rather than a file path. `moveImageToFolder` and `uploadImage` treat any
@@ -878,6 +884,37 @@ const imageAction = async (
   if (typeof image === 'string' && image.startsWith('data:')) {
     const file = dataURLToFile(image)
     if (file) image = file
+  }
+
+  const localImage = typeof image === 'string' ? clipboardImagePath(image) : image
+  const isLocalImage = typeof localImage !== 'string' ||
+    !/^[a-z][\w+.-]*:/i.test(localImage) || /^[a-z]:[\\/]/i.test(localImage)
+  if (isLocalImage) {
+    const destination = getDocumentImageFolder(markdown, currentPathname, isPendingCreation)
+    if (destination) {
+      if (destination.kind === 'folder') {
+        try {
+          const result = await moveImageToFolder(currentPathname, localImage, destination.path, true, currentPathname)
+          if (id && sourceCode.value) bus.emit('image-action', { id, result, alt })
+          return result
+        } catch {
+          void notice.notify({
+            title: t('editor.imageDrop.failed'),
+            message: t('editor.imageDrop.documentFolderWriteFailed', { path: destination.path }),
+            type: 'error'
+          })
+        }
+      } else {
+        void notice.notify({
+          title: t('editor.imageDrop.failed'),
+          message: t(destination.kind === 'unsaved'
+            ? 'editor.imageDrop.documentFolderSaveRequired'
+            : 'editor.imageDrop.documentFolderInvalid'),
+          type: 'error'
+        })
+      }
+      return null
+    }
   }
 
   const isTabSavedOnDisk = !!currentPathname && !currentFile.value.isPendingCreation
@@ -986,7 +1023,7 @@ const imageAction = async (
 // desktop's `imageAction(image, id, alt)`. The engine handles a single inline
 // image edit (no `id` round-trip / source-mode bus event), so we pass `null`
 // for `id`.
-const muyaImageAction = (state: { src: string; alt?: string; title?: string }): Promise<string> =>
+const muyaImageAction = (state: { src: string; alt?: string; title?: string }): Promise<string | null> =>
   imageAction(state.src, null, state.alt ?? '')
 
 const imagePathPicker = () => {
@@ -1329,6 +1366,10 @@ interface ExportOptions {
   footer?: unknown
   headerFooterStyled?: unknown
   htmlTitle?: string
+  htmlSidebarOutline?: boolean
+  htmlHeader?: string
+  htmlFooter?: string
+  showFrontMatter?: boolean
   tocTitle?: string
   tocIncludeTopHeading?: boolean
   pageSize?: string
@@ -1350,7 +1391,7 @@ const handleExport = async (options: unknown) => {
   const opts = options as ExportOptions
   const { type, headerFooterStyled, htmlTitle } = opts
 
-  if (!/^(?:pdf|print|styledHtml|png|jpeg)$/.test(type)) {
+  if (!/^(?:pdf|print|styledHtml|html|png|jpeg)$/.test(type)) {
     throw new Error(`Invalid type to export: "${type}".`)
   }
 
@@ -1362,7 +1403,7 @@ const handleExport = async (options: unknown) => {
     import('@/util/exportHtml'),
     import('@/util/pdf')
   ])
-  const extraCss = await getCssForOptions(opts as unknown as PdfCssOptions)
+  const extraCss = type === 'html' ? '' : await getCssForOptions(opts as unknown as PdfCssOptions)
   const tocOptions = {
     tocTitle: opts.tocTitle,
     tocIncludeTopHeading: opts.tocIncludeTopHeading
@@ -1373,12 +1414,18 @@ const handleExport = async (options: unknown) => {
   const footer = (opts.footer ?? null) as HeaderFooterPart | null
 
   switch (type) {
-    case 'styledHtml': {
+    case 'styledHtml':
+    case 'html': {
       try {
         const content = await exportStyledHTML(muya, markdown, {
           title: htmlTitle || '',
           printOptimization: false,
           extraCss,
+          includeStyles: type === 'styledHtml',
+          showFrontMatter: opts.showFrontMatter,
+          outlineLabel: opts.htmlSidebarOutline ? t('sideBar.icons.outline') : undefined,
+          htmlHeader: opts.htmlHeader,
+          htmlFooter: opts.htmlFooter,
           tocOptions,
           dir: props.textDirection
         })
@@ -1431,8 +1478,10 @@ const handleExport = async (options: unknown) => {
           headerFooterStyled: headerFooterStyled as boolean | undefined,
           dir: props.textDirection
         })
-        await printer!.renderMarkdown(html, props.textDirection)
-        editorStore.EXPORT({ type, pageOptions })
+        const bookmarkOutline = await printer!.renderMarkdown(html, props.textDirection, {
+          includePdfBookmarks: isMac
+        })
+        editorStore.EXPORT({ type, pageOptions: { ...pageOptions, bookmarkOutline } })
       } catch (err) {
         log.error('Failed to export document:', err)
         notice.notify({
@@ -1544,6 +1593,8 @@ const handleEditParagraph = (type: unknown) => {
     nextTick(() => {
       rowInput.value?.focus()
     })
+  } else if (type === 'table-of-contents') {
+    editor.value?.insertParagraph('after', '[TOC]', true)
   } else if (editor.value) {
     editor.value.updateParagraph(type as string)
     // Re-sync the menu so a no-op action (e.g. "Paragraph" inside a list/quote)
@@ -1574,6 +1625,50 @@ const handleParagraph = (type: unknown) => {
         console.error(`unknown paragraph edit type: ${type}`)
     }
   }
+}
+
+const getEditableMuya = (): Muya | null => {
+  if (!currentFile.value || currentFile.value.readOnly || sourceCode.value || loadingContent) return null
+  return editor.value
+}
+
+const handleWysiwygEdit = (command: unknown) => {
+  const muya = getEditableMuya()
+  if (!muya) return
+  if (!muya.hasFocus()) {
+    const selection = muya.getSelectionState()
+    muya.domNode.focus({ preventScroll: true })
+    if (selection) {
+      muya.setSelection(selection)
+    } else {
+      muya.focus()
+    }
+  }
+
+  switch (command) {
+    case 'edit.move-block-up':
+      muya.moveBlock('up')
+      break
+    case 'edit.move-block-down':
+      muya.moveBlock('down')
+      break
+    case 'edit.delete-range':
+      muya.deleteRangeAtCursor()
+      break
+    case 'edit.select-table-cell':
+      muya.editTable('select-cell')
+      break
+    case 'edit.select-table-row':
+      muya.editTable('select-row')
+      break
+  }
+}
+
+const handleTableContextEdit = (payload: unknown) => {
+  const { action, target } = payload as { action: TTableEditAction; target: HTMLTableCellElement }
+  const muya = getEditableMuya()
+  if (!muya?.domNode.contains(target)) return
+  muya.editTable(action, target)
 }
 
 const handleInlineFormat = (type: unknown) => {
@@ -2094,6 +2189,10 @@ onMounted(() => {
   bus.on('duplicate', handleParagraph)
   bus.on('createParagraph', handleParagraph)
   bus.on('deleteParagraph', handleParagraph)
+  for (const [command] of wysiwygEditCommands) {
+    bus.on(command, handleWysiwygEdit)
+  }
+  bus.on('table-context-edit', handleTableContextEdit)
   bus.on('insertParagraph', handleInsertParagraph)
   bus.on('scroll-to-header', scrollToHeader)
   bus.on('scroll-to-anchor-element', scrollToAnchorElement)
@@ -2361,6 +2460,10 @@ onBeforeUnmount(() => {
   bus.off('duplicate', handleParagraph)
   bus.off('createParagraph', handleParagraph)
   bus.off('deleteParagraph', handleParagraph)
+  for (const [command] of wysiwygEditCommands) {
+    bus.off(command, handleWysiwygEdit)
+  }
+  bus.off('table-context-edit', handleTableContextEdit)
   bus.off('insertParagraph', handleInsertParagraph)
   bus.off('scroll-to-header', scrollToHeader)
   bus.off('scroll-to-anchor-element', scrollToAnchorElement)

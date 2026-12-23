@@ -9,7 +9,7 @@ import { readFileAsDataURL, resolveClipboardImagePath } from '../utils/paste';
 
 // Replace the current range with image Markdown and return the inserted text.
 // Escape the source so path delimiters survive Markdown parsing.
-function insertImageText(anchorBlock: Content, src: string, alt = ''): string {
+export function insertImageText(anchorBlock: Content, src: string, alt = ''): string {
     const cursor = anchorBlock.getCursor();
     if (!cursor)
         return '';
@@ -29,25 +29,29 @@ function insertImageText(anchorBlock: Content, src: string, alt = ''): string {
     return imageText;
 }
 
-// Resolve a loading placeholder and place the caret after the final image.
-function replacePlaceholderImage(
+function replacePlaceholder(
     anchorBlock: Content,
     placeholderText: string,
-    src: string,
+    replacement: string,
 ): void {
+    if (!placeholderText)
+        return;
     const index = anchorBlock.text.indexOf(placeholderText);
     if (index === -1)
         return;
 
-    const imageText = imageToMarkdown({ src });
-
     anchorBlock.text
         = anchorBlock.text.substring(0, index)
-            + imageText
+            + replacement
             + anchorBlock.text.substring(index + placeholderText.length);
 
-    const offset = index + imageText.length;
+    const offset = index + replacement.length;
     anchorBlock.setCursor(offset, offset, true);
+}
+
+export async function persistImageSrc(clipboard: Clipboard, src: string): Promise<string | null> {
+    const resolved = await clipboard.muya.options.imageAction?.({ src, alt: '', title: '' });
+    return resolved === null ? null : resolved || src;
 }
 
 // Apply the host's imageAction preference to a file path or data URL.
@@ -67,17 +71,18 @@ export async function insertImageSrc(
         return;
     }
 
+    const cursor = anchorBlock.getCursor();
+    if (!cursor)
+        return;
+    const originalText = anchorBlock.text.slice(cursor.start.offset, cursor.end.offset);
     const id = `loading-${getUniqueId()}`;
     const placeholderText = insertImageText(anchorBlock, src, id);
 
-    let finalSrc = src;
-    const resolved = await imageAction({ src, alt: '', title: '' });
+    const finalSrc = await persistImageSrc(clipboard, src);
     if (clipboard.muya.isReadOnly || !clipboard.muya.isBlockInDocument(anchorBlock))
         return;
-    if (resolved)
-        finalSrc = resolved;
 
-    replacePlaceholderImage(anchorBlock, placeholderText, finalSrc);
+    replacePlaceholder(anchorBlock, placeholderText, finalSrc === null ? originalText : imageToMarkdown({ src: finalSrc }));
 }
 
 // Resolve a pasted image to an `src`: a clipboard FILE path (via the
@@ -182,16 +187,14 @@ export async function replaceImageAt(
         return;
     }
 
+    const originalText = block.text.slice(range.start, range.end);
     const id = `loading-${getUniqueId()}`;
     const placeholderText = spliceImageText(block, range, src, id);
 
-    let finalSrc = src;
-    const resolved = await imageAction({ src, alt: '', title: '' });
+    const finalSrc = await persistImageSrc(clipboard, src);
     if (clipboard.muya.isReadOnly || !clipboard.muya.isBlockInDocument(block))
         return;
-    if (resolved)
-        finalSrc = resolved;
 
-    replacePlaceholderImage(block, placeholderText, finalSrc);
+    replacePlaceholder(block, placeholderText, finalSrc === null ? originalText : imageToMarkdown({ src: finalSrc }));
     reselectImageAt(clipboard, block, range.start);
 }

@@ -48,6 +48,16 @@ body article.print-container {
   body article.print-container {
     height: 100%;
   }
+  .print-container .pdf-bookmark-marker {
+    position: absolute;
+    display: inline-block;
+    width: 1px;
+    height: 1px;
+    font-size: 1px;
+    line-height: 1px;
+    color: transparent;
+    text-decoration: none;
+  }
   body article.markdown-body {
     box-sizing: border-box;
     min-width: 200px;

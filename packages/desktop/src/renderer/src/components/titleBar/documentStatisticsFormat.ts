@@ -17,6 +17,12 @@ export const formatCountPair = (
   return `${formatCount(selection, locale)} / ${formattedTotal}`
 }
 
+export const formatReadingMinutes = (words: number, speed: number): string => {
+  const wordsPerMinute = Number.isFinite(speed) && speed > 0 ? speed : 200
+  if (words <= wordsPerMinute) return '≤ 1'
+  return String(Math.ceil(words / wordsPerMinute))
+}
+
 export const formatTimestamp = (
   value: number | null | undefined,
   locale: string

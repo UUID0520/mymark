@@ -21,12 +21,13 @@ import { parseInline } from '../../../inline/parser/lexer';
 import { isListItemState, isTaskListItemState } from '../../../state/types';
 import { ChangeSource } from '../../../types';
 import { firstWordOfInfo, isKeyboardEvent, isLengthEven, parseFenceLine } from '../../../utils';
-import { createDiagramState, diagramTypeOfLang } from '../../../utils/diagram/fence';
+import { diagramStateOfFence } from '../../../utils/diagram/fence';
 import { matchGithubAlertMarker } from '../../../utils/githubAlerts';
 import logger from '../../../utils/logger';
 import Format from '../../base/format';
 import BlockQuote from '../../commonMark/blockQuote';
 import OrderList from '../../commonMark/orderList';
+import { DOCUMENT_TOC_MARKER, DOCUMENT_TOC_SOURCE_CLASS } from '../../documentToc';
 import TaskList from '../../gfm/taskList';
 import { convertGithubAlert } from '../../githubAlerts';
 import { moveListItems } from '../../listOperations';
@@ -231,6 +232,7 @@ class ParagraphContent extends Format {
 
     override update(cursor?: IRenderCursor, highlights?: IHighlight[]) {
         this.inlineEngine.patch(this, cursor, highlights);
+        this.domNode!.classList.toggle(DOCUMENT_TOC_SOURCE_CLASS, DOCUMENT_TOC_MARKER.test(this.text));
         const { label } = this.inlineEngine.getLabelInfo(this);
 
         if (this.scrollPage && label)
@@ -310,9 +312,8 @@ class ParagraphContent extends Format {
 
             case 'code': {
                 const { lang, fenceChar } = match;
-                const diagramType = diagramTypeOfLang(lang);
-                if (diagramType) {
-                    const state = createDiagramState(diagramType);
+                const state = diagramStateOfFence(lang);
+                if (state) {
                     const diagramBlock = ScrollPage.loadBlock(state.name).create(
                         this.muya,
                         state,

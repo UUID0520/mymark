@@ -23,13 +23,13 @@ vi.mock('../../utils/paste', async (importOriginal) => {
 
 const Clipboard = (await import('../index')).default;
 
-function makeAnchorBlock(initialText = '', cursor = 0) {
+function makeAnchorBlock(initialText = '', cursor = 0, selectionEnd = cursor) {
     const block = {
         text: initialText,
         blockName: 'paragraph.content',
         getCursor: () => ({
             start: { offset: cursor },
-            end: { offset: cursor },
+            end: { offset: selectionEnd },
         }),
         setCursor: vi.fn(),
         getAnchor: () => null,
@@ -90,5 +90,17 @@ describe('pasteHandler image paste — loading placeholder then replace (sub-ite
 
         expect(textWhileLoading).toMatch(/!\[[^\]]*\]\([^)]+\)/);
         expect(anchorBlock.text).toBe('![](assets/photo.png)');
+    });
+
+    it('restores selected text when the image action declines to insert it', async () => {
+        const anchorBlock = makeAnchorBlock('before keep after', 7, 11);
+        const clipboard = makeClipboard({
+            clipboardFilePath: vi.fn().mockResolvedValue('/abs/photo.png'),
+            imageAction: vi.fn().mockResolvedValue(null),
+        }, anchorBlock);
+
+        await clipboard.pasteHandler(makePasteEvent());
+
+        expect(anchorBlock.text).toBe('before keep after');
     });
 });

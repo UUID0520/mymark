@@ -239,8 +239,11 @@ class TableCellContent extends Format {
         event.preventDefault();
         event.stopPropagation();
 
-        // Shift+Tab navigates backward; the first header cell stays put without a previous block.
         const isShiftTab = 'shiftKey' in event && event.shiftKey === true;
+        if (!isShiftTab && !this._cell.next && !this._row.next) {
+            this.muya.transact(() => this._commandEnter(event));
+            return;
+        }
         const cursorBlock = isShiftTab
             ? this.previousContentInContext()
             : this.nextContentInContext();

@@ -4,6 +4,7 @@ import type { MenuPopupPosition, MenuTemplate, MenuTemplateItem } from '@shared/
 export interface OpenWebMenuOptions {
   sourceKey?: string
   anchorEl?: HTMLElement | null
+  placement?: 'top' | 'bottom'
   minWidth?: number
   onSelect?: (item: MenuTemplateItem) => void
   onClose?: () => void
@@ -16,6 +17,7 @@ export interface WebMenuState {
   position: MenuPopupPosition
   sourceKey: string | null
   anchorEl: HTMLElement | null
+  placement: 'top' | 'bottom'
   minWidth: number
 }
 
@@ -57,6 +59,7 @@ export const webMenuState = reactive<WebMenuState>({
   position: { x: 0, y: 0 },
   sourceKey: null,
   anchorEl: null,
+  placement: 'bottom',
   minWidth: 180
 })
 
@@ -131,6 +134,7 @@ export const openWebMenu = (
   webMenuState.position = { x: position.x, y: position.y }
   webMenuState.sourceKey = options?.sourceKey ?? null
   webMenuState.anchorEl = options?.anchorEl ?? null
+  webMenuState.placement = options?.placement ?? 'bottom'
   webMenuState.minWidth = options?.minWidth ?? 180
   webMenuState.open = true
 }

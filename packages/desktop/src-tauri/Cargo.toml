@@ -58,6 +58,21 @@ pulldown-cmark = { version = "0.13", default-features = false }
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSWindow", "objc2-core-foundation"
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "NSDictionary", "NSGeometry", "NSObject", "NSString", "NSURL"
+] }
+objc2-pdf-kit = { version = "0.3", default-features = false, features = [
+  "PDFAnnotation", "PDFAnnotationUtilities", "PDFDestination", "PDFDocument", "PDFOutline", "PDFPage"
+] }
+objc2-web-kit = { version = "0.3", default-features = false, features = [
+  "WKWebView", "objc2-app-kit"
+] }
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",

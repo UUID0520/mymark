@@ -62,6 +62,25 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     await expect(sideBar).toBeVisible()
     await expect(sidebarToggleBtn).toHaveAttribute('aria-pressed', 'true')
 
+    const footer = page.locator('.editor-footer-bar')
+    const footerMenuButtons = footer.locator('button[aria-haspopup="menu"]')
+    const footerSettingsBtn = footer.getByRole('button', { name: '设置', exact: true })
+    const rootPanel = page.locator('.web-menu-panel[data-depth="0"]')
+    await expect(footerMenuButtons).toHaveCount(8)
+    expect(await footerMenuButtons.evaluateAll((buttons) => buttons.map((button) => button.ariaLabel)))
+      .toEqual(['文件', '编辑', '段落', '格式', '窗口', '主题', '视图', '帮助'])
+
+    const footerFileBtn = footer.getByRole('button', { name: '文件', exact: true })
+    await footerFileBtn.click()
+    await expect(rootPanel).toContainText('新建标签页')
+    await expect(footerFileBtn).toHaveAttribute('aria-expanded', 'true')
+    const panelBounds = await rootPanel.boundingBox()
+    const buttonBounds = await footerFileBtn.boundingBox()
+    if (!panelBounds || !buttonBounds) throw new Error('Expected the File button and menu to be visible')
+    expect(panelBounds.y + panelBounds.height).toBeLessThan(buttonBounds.y)
+    await page.keyboard.press('Escape')
+    await expect(rootPanel).toHaveCount(0)
+
     // Bottom bar Source Code Mode button enters source mode and shows Exit Source Code Mode pill.
     const footerSourceBtn = page.locator('.editor-footer-source-toggle')
     await expect(footerSourceBtn).toBeVisible()
@@ -70,19 +89,21 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     await expect(page.locator('.CodeMirror')).toBeVisible()
     await expect(footerSourceBtn).toHaveText('退出源代码模式')
     await expect(footerSourceBtn).toHaveAttribute('aria-pressed', 'true')
+    await expect(footerFileBtn).toBeVisible()
+    await expect(sidebarToggleBtn).toBeVisible()
     await footerSourceBtn.click()
     await expect(page.locator('.CodeMirror')).toHaveCount(0)
     await expect(footerSourceBtn).toHaveAttribute('aria-pressed', 'false')
 
-    // Bottom bar theme toggle switches dark/light mode live (including when followSystemTheme starts enabled).
-    const footerThemeBtn = page.locator('.editor-footer-theme-toggle')
-    await expect(footerThemeBtn).toBeVisible()
+    const footerThemeBtn = footer.getByRole('button', { name: '主题', exact: true })
     const initiallyDark = await page.evaluate(() => document.body.classList.contains('dark'))
     await footerThemeBtn.click()
+    await rootPanel.getByRole('menuitem', { name: initiallyDark ? '切换到亮色模式' : '切换到暗色模式' }).click()
     await expect
       .poll(async() => await page.evaluate(() => document.body.classList.contains('dark')))
       .toBe(!initiallyDark)
     await footerThemeBtn.click()
+    await rootPanel.getByRole('menuitem', { name: initiallyDark ? '切换到暗色模式' : '切换到亮色模式' }).click()
     await expect
       .poll(async() => await page.evaluate(() => document.body.classList.contains('dark')))
       .toBe(initiallyDark)
@@ -101,7 +122,6 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     await expect(menuBtn).toBeVisible()
     await menuBtn.click()
 
-    const rootPanel = page.locator('.web-menu-panel[data-depth="0"]')
     await expect(rootPanel).toBeVisible()
     await expect(menuBtn).toHaveAttribute('aria-expanded', 'true')
 
@@ -271,10 +291,8 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
     expect(fullWidthMetrics.widthDiff).toBeLessThanOrEqual(2)
     expect(fullWidthMetrics.overflowX).toBeLessThanOrEqual(1)
 
-    // Clicking top-level Settings opens the Preferences window, which mirrors the active preset and syncs back.
-    await menuBtn.click()
-    await expect(rootPanel).toBeVisible()
-    await rootPanel.locator('.web-menu-item', { hasText: '设置' }).click()
+    // The active preset syncs between the editor and the Preferences window opened from the footer.
+    await footerSettingsBtn.click()
     await expect(rootPanel).toHaveCount(0)
     const prefPage = await waitForNewPage(browser, (p) => p.url().includes('#/preference'), 15_000)
     const prefErrors = attachErrorCollector(prefPage)

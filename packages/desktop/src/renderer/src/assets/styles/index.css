@@ -267,15 +267,41 @@ input.el-input__inner {
   box-shadow: 0 0 0 1px var(--themeColor) inset;
 }
 
-.el-input-number.is-controls-right span.el-input-number__decrease,
-.el-input-number.is-controls-right span.el-input-number__increase {
-  background: var(--buttonBgColor);
-  border-left: none;
+.el-tabs,
+.el-input-number {
+  --el-color-primary: var(--themeColor);
+}
+
+.el-input-number .el-input {
+  --el-input-bg-color: var(--buttonBgColor);
+  --el-input-border-color: var(--editorColor10);
+  --el-input-hover-border-color: var(--editorColor30);
+}
+
+.el-input-number input.el-input__inner {
+  background: transparent;
+  border: none;
+}
+
+.el-input-number.is-controls-right :is(.el-input-number__decrease, .el-input-number__increase) {
+  background: transparent;
+  border-left-color: var(--editorColor10);
+}
+
+.el-input-number.is-controls-right :is(.el-input-number__decrease, .el-input-number__increase):not(
+    .is-disabled
+  ) {
   color: var(--editorColor80);
 }
 
-.el-input-number.is-controls-right span.el-input-number__increase {
-  border-bottom: none;
+.el-input-number.is-controls-right :is(.el-input-number__decrease, .el-input-number__increase):not(
+    .is-disabled
+  ):hover {
+  color: var(--themeColor);
+}
+
+.el-input-number.is-controls-right .el-input-number__increase {
+  border-bottom-color: var(--editorColor10);
 }
 
 .el-tabs__nav-wrap::after {
@@ -450,8 +476,4 @@ button.button-primary:not(.custom):focus,
   background: var(--buttonPrimaryBgColor);
   border: var(--buttonPrimaryBorder);
   box-shadow: none;
-}
-
-.el-tabs__active-bar {
-  background-color: var(--themeColor);
 }

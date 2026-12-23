@@ -1,3 +1,4 @@
+import type { ProjectRoot } from '@shared/types/project'
 import {
   SEPARATOR,
   getNewFile,
@@ -49,14 +50,23 @@ export const showContextMenu = (
 export const showRootContextMenu = (
   event: { clientX: number; clientY: number },
   hasClipboard: boolean,
-  ready: boolean,
+  status: ProjectRoot['status'],
   remove: () => void,
-  retry: () => void
+  reload: () => void
 ): void => {
-  const paste = getPASTE()
-  const items: ContextMenuItem[] = ready
-    ? [getNewFile(), getNewDirectory(), { ...paste, enabled: hasClipboard }, SEPARATOR]
-    : [{ label: t('sideBar.tree.retryFolder'), click: retry }, SEPARATOR]
+  const items: ContextMenuItem[] = []
+  if (status === 'ready') {
+    items.push(
+      getNewFile(),
+      getNewDirectory(),
+      { ...getPASTE(), enabled: hasClipboard },
+      SEPARATOR,
+      { label: t('sideBar.tree.refreshFolder'), click: reload },
+      SEPARATOR
+    )
+  } else if (status === 'unavailable') {
+    items.push({ label: t('sideBar.tree.retryFolder'), click: reload }, SEPARATOR)
+  }
   items.push(getCopyPath(), getShowInFolder(), SEPARATOR, { label: t('sideBar.tree.removeFolder'), click: remove })
   popupContextMenu(items.map(item => {
     if (!item || item.type === 'separator') return item

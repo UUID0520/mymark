@@ -101,6 +101,10 @@ export const preferenceDefinitions: Record<string, PreferenceDefinition> = {
     "category": "appearance",
     "label": "preferences.editor.textEditor.lineHeight"
   },
+  "readingSpeed": {
+    "category": "appearance",
+    "label": "preferences.editor.textEditor.readingSpeed"
+  },
   "editorFontFamily": {
     "category": "appearance",
     "label": "preferences.editor.textEditor.fontFamily"

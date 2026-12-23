@@ -5,7 +5,7 @@ import type { Muya } from '../../index';
 import { ScrollPage } from '../../block/scrollPage';
 import { SelectionType } from '../../selection/types';
 import { firstWordOfInfo, parseFenceLine } from '../../utils';
-import { createDiagramState, diagramTypeOfLang } from '../../utils/diagram/fence';
+import { diagramStateOfFence } from '../../utils/diagram/fence';
 import { search } from '../../utils/prism';
 
 import { h, patch } from '../../utils/snabbdom';
@@ -50,9 +50,9 @@ function newBlockStateForLang(
     if (isGfmMath)
         return { name: 'math-block', meta: { mathStyle: 'gfm' }, text: '' };
 
-    const diagramType = diagramTypeOfLang(typedLang) ?? diagramTypeOfLang(matchedLang);
-    if (diagramType)
-        return createDiagramState(diagramType);
+    const diagram = diagramStateOfFence(typedLang) ?? diagramStateOfFence(matchedLang);
+    if (diagram)
+        return diagram;
 
     return {
         name: 'code-block',

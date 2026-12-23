@@ -5,6 +5,7 @@ export const ru = {
         'Copy failed': 'Не удалось скопировать. Повторите попытку.',
         'Read-only document': 'Документ только для чтения',
         'Document': 'Документ',
+        'Table of contents': 'Оглавление',
         'GitHub Alerts': 'Оповещения GitHub',
         'GitHub Alert: NOTE': 'Оповещение GitHub: NOTE',
         'GitHub Alert: TIP': 'Оповещение GitHub: TIP',

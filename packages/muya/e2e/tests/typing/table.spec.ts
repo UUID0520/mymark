@@ -29,6 +29,34 @@ async function makeTwoByTwoTable(page: import('@playwright/test').Page) {
 }
 
 test.describe('table', () => {
+    test('Tab at the last cell appends a row even with a paragraph below', async ({ page }) => {
+        await page.evaluate(() => {
+            window.muya!.setContent('| Name | Count |\n| --- | ---: |\n| Pear | 3 |\n\nAfter the table.\n');
+        });
+        const rows = page.locator(editor.table).locator('tr');
+        await expect(rows).toHaveCount(2);
+        await rows.last().getByText('3', { exact: true }).click();
+        await page.keyboard.press('Tab');
+        await expect(rows).toHaveCount(3);
+        await page.keyboard.type('Apple');
+        await expect(rows.last().locator('td').first()).toHaveText('Apple');
+        await expect(rows.last().locator('td').last()).toHaveCSS('text-align', 'right');
+        await expect(page.locator(editor.paragraph).getByText('After the table.')).toHaveCount(1);
+    });
+
+    test('Tab navigation between existing cells leaves the row count unchanged', async ({ page }) => {
+        const table = await makeTwoByTwoTable(page);
+        const rows = table.locator('tr');
+        const cells = rows.last().locator('.mu-table-cell-content');
+        await cells.first().click();
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.type('a');
+        await expect(cells.first()).toHaveText('a');
+        await expect(cells.last()).toHaveText('b');
+        await expect(rows).toHaveCount(2);
+    });
+
     test('typing `| a | b |` + Enter converts paragraph to a table', async ({ page }) => {
         await page.evaluate(() => window.muya!.setContent(''));
         await page.locator(editor.paragraph).first().click();

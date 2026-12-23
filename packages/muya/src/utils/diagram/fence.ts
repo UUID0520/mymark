@@ -23,6 +23,8 @@ const JSON_DIAGRAM_TYPES = new Set<IDiagramMeta['type']>(['vega-lite', 'wavedrom
  */
 export function diagramTypeOfLang(lang: string): IDiagramMeta['type'] | null {
     const normalized = lang.trim().toLowerCase();
+    if (normalized === 'flow')
+        return 'flowchart';
     return DIAGRAM_TYPES.find(type => type === normalized) ?? null;
 }
 
@@ -30,10 +32,18 @@ export function diagramMetaLang(type: IDiagramMeta['type']): string {
     return JSON_DIAGRAM_TYPES.has(type) ? 'json' : 'yaml';
 }
 
-export function createDiagramState(type: IDiagramMeta['type'], text = ''): IDiagramState {
+export function diagramStateOfFence(language: string, text = ''): IDiagramState | null {
+    const fenceLanguage = language.trim();
+    const type = diagramTypeOfLang(fenceLanguage);
+    if (!type)
+        return null;
     return {
         name: 'diagram',
         text,
-        meta: { type, lang: diagramMetaLang(type) },
+        meta: {
+            type,
+            lang: diagramMetaLang(type),
+            ...(fenceLanguage !== type ? { fenceLanguage } : {}),
+        },
     };
 }

@@ -10,7 +10,7 @@
 // engine output so the export result stays equivalent to the legacy engine.
 
 import type { Muya } from '@muyajs/core'
-import { MarkdownToHtml } from '@muyajs/core'
+import { escapeHTML, MarkdownToHtml } from '@muyajs/core'
 import { sanitize, EXPORT_DOMPURIFY_CONFIG } from './dompurify'
 import { resolveLocalLinkHref } from './resolveLinkHref'
 import { getHtmlToc, type HtmlTocOptions } from './pdf'
@@ -26,6 +26,11 @@ export interface ExportStyledHtmlOptions {
   title?: string
   printOptimization?: boolean
   extraCss?: string
+  includeStyles?: boolean
+  showFrontMatter?: boolean
+  outlineLabel?: string
+  htmlHeader?: string
+  htmlFooter?: string
   /** Include a TOC at `[TOC]`, using headings from the exported document. */
   tocOptions?: HtmlTocOptions
   header?: HeaderFooterPart | null
@@ -75,6 +80,44 @@ const HF_TABLE_END = '</table>'
 const HF_TABLE_FOOTER = `<tfoot class="page-footer-fake"><tr><td>
   <div class="hf-container">&nbsp;</div>
 </td></tr></tfoot>`
+
+const OUTLINE_CSS = `
+.export-with-outline {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(11rem, 16rem) minmax(0, 1fr);
+  align-items: start;
+  width: 100%;
+  max-width: 80rem;
+  margin: 0 auto;
+}
+.export-with-outline > article { width: 100%; }
+.export-outline {
+  box-sizing: border-box;
+  position: sticky;
+  top: 0;
+  max-height: 100vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 1.5rem;
+  border-inline-end: 1px solid #8885;
+  font: 0.875rem/1.5 system-ui, sans-serif;
+}
+.export-outline ul { padding-inline-start: 1em; }
+.export-outline .toc-list { padding-inline-start: 0; }
+.export-outline a:hover, .export-outline a:focus-visible { text-decoration: underline; }
+.export-outline .toc-container ul li span.dots { display: none; }
+@media (max-width: 767px), print {
+  .export-with-outline { display: block; }
+  .export-outline { position: static; max-height: none; border-inline-end: 0; }
+}
+`
+
+const exportPageText = (tag: 'header' | 'footer', text: string): string => {
+  if (!text.trim()) return ''
+  const content = escapeHTML(text).replace(/\r\n|[\r\n]/g, '<br>')
+  return `<${tag} class="export-page-${tag}"><p>${content}</p></${tag}>`
+}
 
 const styledClass = (value: boolean | undefined): string => {
   if (value === undefined) return ''
@@ -163,10 +206,16 @@ export const exportStyledHTML = async(
   markdown: string,
   options: ExportStyledHtmlOptions = {}
 ): Promise<string> => {
-  const { title = '', tocOptions, header, footer, headerFooterStyled, dir } = options
+  const {
+    title = '', tocOptions, header, footer, headerFooterStyled, dir,
+    includeStyles = true, showFrontMatter = false, outlineLabel = '',
+    htmlHeader = '', htmlFooter = ''
+  } = options
   let { extraCss = '' } = options
 
   const appendHeaderFooter = !!header || !!footer
+  const includeOutline = includeStyles && !!outlineLabel
+  if (includeOutline) extraCss += OUTLINE_CSS
   if (appendHeaderFooter) {
     extraCss = extraCss ? HEADER_FOOTER_CSS + extraCss : HEADER_FOOTER_CSS
   }
@@ -176,6 +225,7 @@ export const exportStyledHTML = async(
   const { html: fullDoc, headings } = await new MarkdownToHtml(markdown, muya).generateWithHeadings({
     title,
     extraCSS: extraCss,
+    includeStyles,
     dir
   })
 
@@ -189,10 +239,25 @@ export const exportStyledHTML = async(
   article = rewriteAnchorHrefs(article)
 
   article = injectHtmlToc(article, toc)
+  if (!includeStyles && !showFrontMatter) {
+    article = article.replace(/^\s*<pre class="front-matter"[^>]*>[\s\S]*?<\/pre>\s*/, '')
+  }
 
   let bodyHtml: string
   if (!appendHeaderFooter) {
-    bodyHtml = `<article class="markdown-body">${article}</article>`
+    const pageHeader = exportPageText('header', htmlHeader)
+    const pageFooter = exportPageText('footer', htmlFooter)
+    bodyHtml = `<article class="markdown-body">${pageHeader}${article}${pageFooter}</article>`
+    if (includeOutline) {
+      const escapedLabel = escapeHTML(outlineLabel)
+      const outline = getHtmlToc(headings, { tocIncludeTopHeading: true, tocTitle: escapedLabel })
+      if (outline) {
+        bodyHtml = `<div class="export-with-outline">
+  <nav class="export-outline" aria-label="${escapedLabel}">${outline}</nav>
+  ${bodyHtml}
+</div>`
+      }
+    }
   } else {
     let output = HF_TABLE_START
     if (header) output += createTableHeader(header, headerFooterStyled)

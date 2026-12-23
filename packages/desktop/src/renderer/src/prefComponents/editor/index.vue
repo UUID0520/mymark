@@ -39,6 +39,19 @@
           :step="0.1"
           :on-change="(value) => onSelectChange('lineHeight', value)"
         />
+        <setting-row
+          id="setting-readingSpeed"
+          :description="preferenceLabel('readingSpeed')"
+        >
+          <el-input-number
+            :model-value="readingSpeed"
+            :min="1"
+            :precision="0"
+            :value-on-clear="readingSpeed"
+            :aria-label="preferenceLabel('readingSpeed')"
+            @change="handleReadingSpeedChange"
+          />
+        </setting-row>
         <font-text-box
           id="setting-editorFontFamily"
           multiple
@@ -280,6 +293,7 @@ const {
   fontSize,
   editorFontFamily,
   lineHeight,
+  readingSpeed,
   autoPairBracket,
   autoPairMarkdownSyntax,
   autoPairQuote,
@@ -311,6 +325,12 @@ const activeEditorWidthValue = computed(() => {
 
 const onSelectChange = (type: keyof PreferencesState, value: unknown): void => {
   preferenceStore.SET_SINGLE_PREFERENCE({ type, value })
+}
+
+const handleReadingSpeedChange = (value: number | undefined): void => {
+  if (value != null && value >= 1) {
+    onSelectChange('readingSpeed', value)
+  }
 }
 </script>
 

@@ -27,7 +27,7 @@
 - **工作区与高速检索**：支持多根目录侧边栏文件树、批量扫描、文件监听自动重载（带基准哈希防冲突）、内置 Ripgrep 全文搜索与结果行跳转、快捷命令面板（Quick Open / Command Palette）。
 - **本地图片与剪贴板**：支持相对路径及含 `#`/`%`/空格路径图片通过 `mtasset://` 协议安全加载、原生 Win32 剪贴板图片/富文本粘贴、拖拽图片保存及图床上传。
 - **导入与导出**：支持导出带样式的 HTML、基于 WebView2 原生 `PrintToPdf` 导出自定义页边距/页眉页脚的 PDF、打印预览，以及通过 Pandoc 导入/导出多种文档格式。
-- **双语界面与主题**：内置 **简体中文（`zh-CN`）** 与 **英文（`en`）** 双语支持，随系统语言自动识别；提供亮色/暗色及多款精选主题按需懒加载。
+- **双语界面与主题**：界面默认使用 **简体中文（`zh-CN`）**，可在设置中切换为 **英文（`en`）**。提供亮色/暗色及多款精选主题按需懒加载。
 - **本地优先**：已关闭自动更新检查与远程版本探测，专注本地安全流畅写作。
 
 ## Tauri 2 性能与架构优势
@@ -86,8 +86,10 @@ pnpm run build
 # 构建 Windows Release 可执行文件与 NSIS 安装包
 pnpm run build:win
 
-# 构建其他平台安装包
-pnpm run build:mac
+# 构建当前 Mac 架构的 Release 应用和 DMG 安装包
+pnpm run build:mac --bundles app,dmg
+
+# 构建 Linux 安装包
 pnpm run build:linux
 ```
 
@@ -95,6 +97,13 @@ Windows Release 产物路径：
 
 - 独立可执行文件：`packages/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/MyMark.exe`
 - NSIS 安装程序：`packages/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/MyMark_0.0.2-dev_x64-setup.exe`
+
+### macOS Release 产物
+
+- 应用：`packages/desktop/src-tauri/target/release/bundle/macos/MyMark.app`
+- Apple Silicon 安装包：`packages/desktop/src-tauri/target/release/bundle/dmg/MyMark_0.0.2-dev_aarch64.dmg`
+
+`pnpm run build:mac` 默认生成 DMG。Intel Mac 上的 DMG 使用 `x64` 后缀。macOS 上的目录搜索和快速打开需要系统能找到 `rg`（ripgrep）。
 
 ## 测试与检查
 
@@ -110,9 +119,11 @@ pnpm run test:unit
 # Rust 后端测试
 cd packages/desktop/src-tauri && cargo test
 
-# 真机端到端测试（Playwright + WebView2 CDP，需先构建 MyMark.exe）
+# Windows 真机端到端测试（Playwright + WebView2 CDP，需先构建 MyMark.exe）
 pnpm run test:e2e
 ```
+
+macOS 原生应用的端到端测试命令见[功能对照表的核验记录](docs/typora-comparison.md#核验范围与待复查项)。
 
 ## 开源协议
 

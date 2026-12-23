@@ -49,6 +49,7 @@ export interface IHtmlExport {
 export interface IHtmlExportOptions {
     title?: string;
     extraCSS?: string;
+    includeStyles?: boolean;
     inlineStyles?: boolean;
     dir?: string;
 }
@@ -231,6 +232,7 @@ export class MarkdownToHtml {
      * @param options Document options.
      * @param options.title Document `<title>`.
      * @param options.extraCSS Extra CSS appended after the base stylesheets.
+     * @param options.includeStyles Include generated stylesheets (default `true`).
      * @param options.inlineStyles Inline the core stylesheets so the output is
      * self-contained and renders offline (default `true`); pass `false` to fall
      * back to CDN `<link>` tags.
@@ -244,32 +246,31 @@ export class MarkdownToHtml {
     /** Return the document and heading metadata from the same render pass. */
     async generateWithHeadings(options: IHtmlExportOptions = {}): Promise<IHtmlExport> {
         const { html, headings } = await this.renderHtmlWithHeadings();
-        const { embedExportFonts } = await import('../utils/embedExportFonts');
+        const { title = '', extraCSS = '', includeStyles = true, inlineStyles = true, dir } = options;
+        let styles = '';
+        if (includeStyles) {
+            const { embedExportFonts } = await import('../utils/embedExportFonts');
+            const exportStyleFinal = this._muya?.options.softNewlineAsSpace
+                ? exportStyle + SOFT_NEWLINE_AS_SPACE_OVERRIDE
+                : exportStyle;
 
-        const { title = '', extraCSS = '', inlineStyles = true, dir } = options;
-
-        const exportStyleFinal = this._muya?.options.softNewlineAsSpace
-            ? exportStyle + SOFT_NEWLINE_AS_SPACE_OVERRIDE
-            : exportStyle;
-
-        // Export outside the editor root, where its custom properties no longer inherit.
-        const codeFontFamily = this._muya?.options.codeFontFamily || '';
-        const codeFontCSS = codeFontFamily
-            ? `.markdown-body{--mu-code-font-family:${codeFontFamily};}`
-            : '';
+            // Export outside the editor root, where its custom properties no longer inherit.
+            const codeFontFamily = this._muya?.options.codeFontFamily || '';
+            const codeFontCSS = codeFontFamily
+                ? `.markdown-body{--mu-code-font-family:${codeFontFamily};}`
+                : '';
+            const baseStyles = inlineStyles
+                ? [githubMarkdownCss, embedExportFonts(katexCss), prismCss]
+                        .map(css => `  <style>${css}</style>`)
+                        .join('\n')
+                : CDN_STYLESHEET_LINKS;
+            styles = `${baseStyles}
+  <style>${embedExportFonts(exportStyleFinal)}${codeFontCSS}</style>
+  <style>${extraCSS}</style>\n`;
+        }
 
         // Preserve RTL direction in exports; leave default LTR implicit (#4553).
         const dirAttr = dir === 'rtl' || dir === 'auto' ? ` dir="${dir}"` : '';
-
-        let baseStyles: string;
-        if (inlineStyles) {
-            baseStyles = [githubMarkdownCss, embedExportFonts(katexCss), prismCss]
-                .map(css => `  <style>${css}</style>`)
-                .join('\n');
-        }
-        else {
-            baseStyles = CDN_STYLESHEET_LINKS;
-        }
 
         const documentHtml = `<!DOCTYPE html>
 <html lang="en"${dirAttr}>
@@ -277,10 +278,7 @@ export class MarkdownToHtml {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${sanitize(title, EXPORT_DOMPURIFY_CONFIG, true)}</title>
-${baseStyles}
-  <style>${embedExportFonts(exportStyleFinal)}${codeFontCSS}</style>
-  <style>${extraCSS}</style>
-</head>
+${styles}</head>
 <body>
   ${html}
 </body>

@@ -7,17 +7,13 @@ import TableCellContent from '../index';
 // regardless of the shift modifier — there was no way to back-navigate
 // via the keyboard inside a table.
 //
-// We drive the handler directly off the prototype with a structurally
-// typed `this` so we don't need the full Muya bootstrap (which needs a
-// real DOM). The handler only reads `event.shiftKey` and calls
-// `previousContentInContext` / `nextContentInContext` on `this`.
-
 interface IFakeNeighbour {
     setCursor: ReturnType<typeof vi.fn>;
 }
 
 function makeFakeCell(prev: IFakeNeighbour | null, next: IFakeNeighbour | null) {
     return {
+        _cell: { next },
         nextContentInContext: vi.fn(() => next),
         previousContentInContext: vi.fn(() => prev),
     };

@@ -125,7 +125,6 @@ fn build_defaults(rules: &HashMap<String, SchemaRule>, system_dark: bool) -> Map
     defaults.insert("restoreLayoutState".into(), Value::Bool(true));
     defaults.insert("restoreEditors".into(), Value::Bool(true));
     defaults.insert("restoreViewState".into(), Value::Bool(true));
-    defaults.insert("language".into(), Value::String(String::new()));
     if system_dark {
         defaults.insert("theme".into(), Value::String("dark".into()));
     }
@@ -452,6 +451,7 @@ mod tests {
         assert!(!store.has_preferences_file);
         assert!(!store.read_only);
         assert!(!store.get_bool("autoSave", true));
+        assert_eq!(store.get_string("language", ""), "zh-CN");
 
         assert!(matches!(
             store.update_patch(&json!({ "unknownKey": 1 })),
@@ -465,6 +465,7 @@ mod tests {
         let res = store.update_patch(&json!({
             "autoSave": true,
             "zoom": 1.25,
+            "language": "en",
             "endOfLine": "lf",
             "treePathExcludePatterns": ["*.log"]
         }));
@@ -475,6 +476,7 @@ mod tests {
         let reloaded = PreferencesStore::new(&pref_dir);
         assert!(reloaded.has_preferences_file);
         assert!(reloaded.get_bool("autoSave", false));
+        assert_eq!(reloaded.get_string("language", ""), "en");
         assert_eq!(reloaded.get_preferred_eol(), "lf");
 
         // Invalid JSON on disk must make the store read-only and block writes.

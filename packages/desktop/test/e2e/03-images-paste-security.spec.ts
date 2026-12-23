@@ -10,6 +10,7 @@ import {
   launchTauriApp,
   mtExecuteCommand,
   mtInvoke,
+  mtSend,
   removeDirWithRetry,
   tauriInvokeRawRead,
   tauriInvokeRawWrite
@@ -235,5 +236,55 @@ test.describe('03 — Local images (mtasset), protocol security, binary IPC & cl
     ])
     expect(pageErrors).toEqual([])
     expect(consoleErrors).toEqual([])
+  })
+
+  test('copies an image to the document folder and preserves the global folder for other tabs', async() => {
+    test.skip(process.platform !== 'win32', 'Exercises the desktop WebView2 project')
+    const input = path.join(tempDir, 'assets', 'plain.png')
+    const cases = [
+      {
+        title: 'Tutorial',
+        doc: path.join(tempDir, 'tutorial.md'),
+        folder: 'tutorial.assets',
+        markdown: '---\ntypora-copy-images-to: tutorial.assets\n---\n\n# Tutorial\n\n![]()\n'
+      },
+      {
+        title: 'Notes',
+        doc: path.join(tempDir, 'notes.md'),
+        folder: 'global-images',
+        markdown: '# Notes\n\n![]()\n'
+      }
+    ]
+    for (const { doc, markdown } of cases) fs.writeFileSync(doc, markdown)
+
+    app = await launchTauriApp({
+      args: [cases[0].doc],
+      preferences: {
+        language: 'en',
+        imageInsertAction: 'folder',
+        imagePreferRelativeDirectory: true,
+        imageRelativeDirectoryName: 'global-images'
+      }
+    })
+    const { page } = app
+    const editor = page.locator('.mu-editor')
+    const tool = page.locator('.mu-image-selector')
+    for (const entry of cases) {
+      if (entry !== cases[0]) await mtSend(page, 'mt::open-file', [entry.doc, {}])
+      await expect(editor.getByText(entry.title, { exact: true })).toBeVisible()
+
+      await editor.locator('.mu-empty-image').click()
+      await tool.locator('input.src').fill(input)
+      await tool.getByRole('button', { name: 'Embed Image' }).click()
+      await expect(editor.locator('.mu-image-container img')).toHaveJSProperty('naturalWidth', 16)
+
+      const destination = path.join(tempDir, entry.folder)
+      const names = fs.readdirSync(destination)
+      expect(names).toHaveLength(1)
+      expect(fs.readFileSync(path.join(destination, names[0]))).toEqual(fs.readFileSync(input))
+      await mtExecuteCommand(page, 'file.save')
+      await expect.poll(() => fs.readFileSync(entry.doc, 'utf8').replace(/\\+/g, '/'))
+        .toContain('![](' + entry.folder + '/' + names[0] + ')')
+    }
   })
 })

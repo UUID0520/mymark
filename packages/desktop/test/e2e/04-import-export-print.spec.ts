@@ -80,7 +80,10 @@ test.describe('04 — HTML export, native WebView2 PDF export, Pandoc import & p
     const pdfOutPath = path.join(tempDir, 'exported.pdf')
     const pngOutPath = path.join(tempDir, 'exported.png')
 
-    app = await launchTauriApp({ args: [docPath] })
+    app = await launchTauriApp({
+      args: [docPath],
+      preferences: { theme: 'light', followSystemTheme: false }
+    })
     const { page } = app
 
     const editor = page.locator('.mu-editor')
@@ -118,7 +121,24 @@ test.describe('04 — HTML export, native WebView2 PDF export, Pandoc import & p
     await expect(exportConfirmBtn).toBeVisible()
     await expect(page.locator('.print-settings-dialog .page-size-select')).toContainText('A4')
 
-    const topMarginInput = page.locator('.print-settings-dialog .el-input-number input').first()
+    const exportDialog = page.locator('.print-settings-dialog')
+    const pageTab = exportDialog.locator('[role="tab"][aria-controls="pane-page"]')
+    const styleTab = exportDialog.locator('[role="tab"][aria-controls="pane-style"]')
+    const accent = await exportConfirmBtn.evaluate((button) => getComputedStyle(button).backgroundColor)
+    await expect(exportDialog.locator('.el-tabs__active-bar')).toHaveCSS('background-color', accent)
+    await expect(pageTab).toHaveCSS('color', accent)
+    await styleTab.hover()
+    await expect(styleTab).toHaveCSS('color', accent)
+    await styleTab.click()
+    await expect(styleTab).toHaveAttribute('aria-selected', 'true')
+    await expect(styleTab).toHaveCSS('color', accent)
+    await pageTab.click()
+
+    const topMargin = exportDialog.locator('.el-input-number').first()
+    const topMarginInput = topMargin.locator('input')
+    await expect(topMargin.locator('.el-input__wrapper')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect(topMarginInput).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(topMargin.locator('.el-input-number__increase')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await topMarginInput.fill('25')
     await topMarginInput.press('Tab')
 

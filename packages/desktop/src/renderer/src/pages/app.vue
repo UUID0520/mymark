@@ -22,14 +22,14 @@
         :markdown="markdown"
         :cursor="cursor"
         :muya-index-cursor="muyaIndexCursor"
-        :source-code="sourceCode && !currentFile?.readOnly"
+        :source-code="sourceCodeActive"
         :show-tab-bar="showTabBar"
         :text-direction="textDirection"
         :platform="platform"
-        :pathname="pathname"
-        :word-count="wordCount"
-        :selection-word-count="selectionWordCount"
-        :is-saved="isSaved"
+      />
+      <editor-footer
+        v-if="init"
+        :source-code="sourceCodeActive"
       />
       <command-palette
         v-if="commandPaletteMounted"
@@ -67,6 +67,7 @@ import { storeToRefs } from 'pinia'
 import { addStyles, addThemeStyle, addCustomStyle, type AddStylesOptions } from '@/util/theme'
 import Recent from '@/components/recent/index.vue'
 import EditorWithTabs from '@/components/editorWithTabs/index.vue'
+import EditorFooter from '@/components/editorWithTabs/EditorFooter.vue'
 import TitleBar from '@/components/titleBar/index.vue'
 import SideBar from '@/components/sideBar/index.vue'
 import WebContextMenu from '@/components/webMenu/WebContextMenu.vue'
@@ -234,7 +235,7 @@ const { windowActive, platform, init } = storeToRefs(mainStore)
 const { showTabBar } = storeToRefs(layoutStore)
 const { sourceCode, theme, customCss, textDirection, zoom } = storeToRefs(preferencesStore)
 const { projectTree } = storeToRefs(projectStore)
-const { currentFile, selectionWordCount } = storeToRefs(editorStore)
+const { currentFile } = storeToRefs(editorStore)
 
 watch(
   () => [currentFile.value?.id, currentFile.value?.readOnly],
@@ -253,7 +254,6 @@ const isSaved = computed(() => currentFile.value?.isSaved)
 // type is `string`. The `<editor-with-tabs>` mount is still gated.
 const markdown = computed<string>(() => currentFile.value?.markdown ?? '')
 const cursor = computed(() => currentFile.value?.cursor)
-const wordCount = computed(() => currentFile.value?.wordCount)
 // `muyaIndexCursor` is loosely typed as `unknown` on the editor store; the
 // downstream prop expects `Object | undefined`. Cast at the boundary.
 const muyaIndexCursor = computed<Record<string, unknown> | undefined>(
@@ -263,6 +263,9 @@ const muyaIndexCursor = computed<Record<string, unknown> | undefined>(
 const hasCurrentFile = computed<boolean>(() => {
   return currentFile.value?.markdown !== undefined
 })
+const sourceCodeActive = computed(() =>
+  hasCurrentFile.value && sourceCode.value && !currentFile.value?.readOnly
+)
 
 watch(theme, (value, oldValue) => {
   if (value !== oldValue) {
@@ -480,6 +483,7 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-width: 0;
   min-height: 100vh;
   position: relative;
   & > .editor {

@@ -98,7 +98,10 @@ export async function pasteClipboardImage(clipboard: Clipboard, image: IClipboar
     if (image.documentId !== (muya.options.documentId?.() ?? '') && image.src.startsWith('file:')) {
         let src = image.src;
         try {
-            src = await muya.options.clipboardImageAction?.(src) || src;
+            const persisted = await muya.options.clipboardImageAction?.(src);
+            if (persisted === null)
+                return;
+            src = persisted || src;
         }
         catch {
             // An absolute reference still works if copying/uploading the asset fails.

@@ -151,10 +151,11 @@ describe('code block re-render on language change (#5515)', () => {
     it('highlights uppercase fence language ids identically to lowercase while preserving markdown casing', async () => {
         const upper = bootMuya('```Lua\nlocal x = 1\n```\n');
         const lower = bootMuya('```lua\nlocal x = 1\n```\n');
-        await settle();
 
-        expect(tokenCount(upper)).toBeGreaterThan(0);
-        expect(tokenCount(upper)).toBe(tokenCount(lower));
+        await vi.waitFor(() => {
+            expect(tokenCount(upper)).toBeGreaterThan(0);
+            expect(tokenCount(upper)).toBe(tokenCount(lower));
+        });
         expect(upper.getMarkdown()).toContain('```Lua\n');
 
         const codeBlock = codeBlockOf(upper);
@@ -164,7 +165,6 @@ describe('code block re-render on language change (#5515)', () => {
         expect(update).not.toHaveBeenCalled();
 
         codeBlock.lang = 'Python';
-        await settle();
-        expect(update).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     });
 });

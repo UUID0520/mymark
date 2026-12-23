@@ -45,6 +45,20 @@ function bootMuya(markdown: string): Muya {
 }
 
 describe('muya.getCursorOffset() (Phase G — G7)', () => {
+    it('maps the first visible text block to a source line without moving the caret', () => {
+        const muya = bootMuya('Repeat\n\n> Repeat\n\nRepeat\n');
+        const first = muya.editor.scrollPage!.firstContentInDescendant()!;
+        first.setCursor(3, 3, true);
+        muya.domNode.getBoundingClientRect = () => new DOMRect(0, 100, 400, 400);
+        const blocks = muya.domNode.querySelectorAll<HTMLElement>('.mu-content');
+        [20, 95, 170].forEach((top, index) => {
+            blocks[index].getBoundingClientRect = () => new DOMRect(10, top, 100, 22);
+        });
+
+        expect(muya.getViewportSourceLine()).toBe(2);
+        expect(muya.getCursorOffset()?.focus).toEqual({ line: 0, ch: 3 });
+    });
+
     it('maps a collapsed caret in a paragraph to its {line, ch}', () => {
         const muya = bootMuya('first para\n\nsecond para\n\nthird para here\n');
         const third = muya.editor.scrollPage!.lastContentInDescendant()!;

@@ -4,7 +4,7 @@ import type Format from '../../block/base/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tokenizer } from '../../inline/lexer';
 import { Muya } from '../../muya';
-import { SelectionDirection } from '../../selection/types';
+import { SelectionDirection, SelectionType } from '../../selection/types';
 import { getImageInfo } from '../../utils/image';
 import { imageClipboardData, readClipboardImage } from '../image';
 import { PasteType } from '../types';
@@ -154,6 +154,35 @@ describe('internal image paste precedence', () => {
         selectImage(target);
         await target.editor.clipboard.pasteHandler(pasteEvent(data));
         expect(target.getMarkdown()).toBe('![alt](file:///docs/assets/source.png "caption")\n');
+    });
+
+    it('preserves an existing image when the host cancels a cross-document paste', async () => {
+        const data = copyData();
+        const target = boot('![old](assets/old.png)', '/elsewhere/target.md', {
+            clipboardImageAction: vi.fn().mockResolvedValue(null),
+        });
+        selectImage(target);
+
+        await target.editor.clipboard.pasteHandler(pasteEvent(data));
+
+        expect(target.getMarkdown()).toBe('![old](assets/old.png)\n');
+    });
+
+    it('preserves multi-block text when the pasted bitmap cannot be saved', async () => {
+        const markdown = 'First paragraph.\n\nSecond paragraph.\n';
+        const imageAction = vi.fn().mockResolvedValue(null);
+        const target = boot(markdown, '/elsewhere/target.md', { imageAction });
+        const root = target.editor.scrollPage!;
+        target.setSelection({
+            kind: SelectionType.TEXT,
+            anchor: { path: root.firstContentInDescendant()!.path, offset: 4 },
+            focus: { path: root.lastContentInDescendant()!.path, offset: 5 },
+        });
+
+        await target.editor.clipboard.pasteHandler(pasteEvent({ text: '', html: '' }));
+
+        expect(imageAction).toHaveBeenCalledOnce();
+        expect(target.getMarkdown()).toBe(markdown);
     });
 
     it('does not apply a delayed asset result after the target document changes', async () => {

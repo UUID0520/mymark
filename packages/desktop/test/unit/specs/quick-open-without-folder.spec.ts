@@ -142,6 +142,63 @@ describe('QuickOpenCommand recent files', () => {
     expect((await pathQuery).map((item) => item.id)).toEqual([RECENT])
   })
 
+  it('ranks exact and contiguous names before ordered character matches', async() => {
+    vi.useFakeTimers()
+    const exact = '/home/user/rdme.md'
+    const prefix = '/home/user/rdme-notes.md'
+    const middle = '/home/user/notes-rdme.md'
+    const fuzzy = '/home/user/README.md'
+    recentDocuments = [fuzzy, middle, prefix, exact].map((pathname) => ({
+      pathname,
+      isDirectory: false
+    }))
+    const command = makeCommand()
+    await command.run()
+
+    const search = command.search('RdMe')
+    await vi.advanceTimersByTimeAsync(300)
+
+    expect((await search).map((item) => item.id)).toEqual([exact, prefix, middle, fuzzy])
+  })
+
+  it('keeps the best project results even when they arrive after thirty fuzzy matches', async() => {
+    vi.useFakeTimers()
+    const best = '/home/user/rdme.md'
+    const fuzzy = '/home/user/README.md'
+    fileSearchMock.mockImplementation(
+      (
+        _roots: unknown,
+        _pattern: unknown,
+        options: {
+          didMatch: (result: string) => void
+          didSearchPaths?: (count: number) => void
+          inclusions: string[]
+        }
+      ) => {
+        expect(options.inclusions).toContain('*r*d*m*e*.md')
+        for (let index = 0; index < 35; index++) {
+          options.didMatch(`/home/user/research-document-meeting-examples-${index}.md`)
+        }
+        options.didSearchPaths?.(35)
+        options.didMatch(fuzzy)
+        options.didMatch(best)
+        options.didMatch('/home/user/other.md')
+        return Object.assign(Promise.resolve(), { cancel: vi.fn() })
+      }
+    )
+    const command = makeCommand({ projectTree: { pathname: '/home/user' } })
+    await command.run()
+
+    const search = command.search('rdme')
+    await vi.advanceTimersByTimeAsync(300)
+    const results = await search
+
+    expect(results).toHaveLength(30)
+    expect(results[0]?.id).toBe(best)
+    expect(results[1]?.id).toBe(fuzzy)
+    expect(results.some(({ id }) => id.endsWith('/other.md'))).toBe(false)
+  })
+
   it('puts recent matches before folder search results and removes duplicates', async() => {
     vi.useFakeTimers()
     recentDocuments = [{ pathname: RECENT, isDirectory: false }]

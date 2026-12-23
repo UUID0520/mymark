@@ -22,6 +22,43 @@
             />
           </div>
 
+          <div v-if="isHtml">
+            <cur-select
+              :description="t('exportSettings.html.format')"
+              :value="htmlFormat"
+              :options="htmlFormatList"
+              :on-change="(value: unknown) => onSelectChange('htmlFormat', value)"
+            />
+            <bool
+              v-if="!isUnstyledHtml"
+              :description="t('exportSettings.html.outline')"
+              :bool="htmlSidebarOutline"
+              :on-change="(value: unknown) => onSelectChange('htmlSidebarOutline', value)"
+            />
+            <bool
+              v-else
+              :description="t('exportSettings.showFrontMatter')"
+              :bool="showFrontMatter"
+              :on-change="(value: unknown) => onSelectChange('showFrontMatter', value)"
+            />
+            <div class="html-export-text">
+              <label for="html-export-header">{{ t('exportSettings.html.header') }}</label>
+              <el-input
+                id="html-export-header"
+                v-model="htmlHeader"
+                type="textarea"
+                :rows="2"
+              />
+              <label for="html-export-footer">{{ t('exportSettings.html.footer') }}</label>
+              <el-input
+                id="html-export-footer"
+                v-model="htmlFooter"
+                type="textarea"
+                :rows="2"
+              />
+            </div>
+          </div>
+
           <div v-if="isImage">
             <cur-select
               class="image-format-select"
@@ -136,6 +173,7 @@
           </div>
         </el-tab-pane>
         <el-tab-pane
+          v-if="!isUnstyledHtml"
           :label="t('exportSettings.style.label')"
           name="style"
         >
@@ -180,6 +218,7 @@
           />
         </el-tab-pane>
         <el-tab-pane
+          v-if="!isUnstyledHtml"
           :label="t('exportSettings.theme.label')"
           name="theme"
         >
@@ -331,11 +370,21 @@ const { t } = useI18n()
 
 const exportType = ref('')
 const isImage = computed(() => exportType.value === 'png' || exportType.value === 'jpeg')
+const isHtml = computed(() => exportType.value === 'styledHtml')
+const isUnstyledHtml = computed(() => isHtml.value && htmlFormat.value === 'html')
 const themesLoaded = ref(false)
-const isPrintable = ref(true)
+const isPrintable = computed(() => exportType.value === 'pdf' || exportType.value === 'print')
 const showExportSettingsDialog = ref(false)
 const activeName = ref('page')
 const htmlTitle = ref('')
+const htmlFormat = ref<'styledHtml' | 'html'>('styledHtml')
+const htmlSidebarOutline = ref(false)
+const htmlHeader = ref('')
+const htmlFooter = ref('')
+const htmlFormatList = computed(() => [
+  { label: t('exportSettings.html.styled'), value: 'styledHtml' },
+  { label: t('exportSettings.html.unstyled'), value: 'html' }
+])
 const imageFormat = ref<'png' | 'jpeg'>('png')
 const imageWidth = ref(1000)
 const imageScale = ref(2)
@@ -391,6 +440,10 @@ const tocIncludeTopHeading = ref(true)
 // is registered here; changes are saved to localStorage and restored on mount.
 const persistableSettings: Record<string, Ref<unknown>> = {
   htmlTitle,
+  htmlFormat,
+  htmlSidebarOutline,
+  htmlHeader,
+  htmlFooter,
   imageFormat,
   imageWidth,
   imageScale,
@@ -427,8 +480,8 @@ const persistableSettings: Record<string, Ref<unknown>> = {
 
 const restoreExportSettings = () => {
   const saved = loadExportSettings()
-  for (const [key, settingRef] of Object.entries(persistableSettings)) {
-    if (key in saved) settingRef.value = saved[key]
+  for (const key of Object.keys(persistableSettings)) {
+    if (key in saved) onSelectChange(key, saved[key])
   }
 }
 
@@ -464,11 +517,12 @@ const updateTranslations = () => {
 const showDialog = (type: unknown) => {
   const exportTypeValue = String(type ?? '')
   exportType.value = exportTypeValue
-  isPrintable.value = exportTypeValue === 'pdf' || exportTypeValue === 'print'
   if (exportTypeValue === 'png' || exportTypeValue === 'jpeg') {
     imageFormat.value = exportTypeValue
   }
-  if (!isPrintable.value && activeName.value === 'header') {
+  const hiddenPage = (!isPrintable.value && activeName.value === 'header') ||
+    (isUnstyledHtml.value && ['style', 'theme'].includes(activeName.value))
+  if (hiddenPage) {
     activeName.value = 'page'
   }
 
@@ -482,8 +536,9 @@ const showDialog = (type: unknown) => {
 }
 
 const handleClicked = () => {
+  const type = isHtml.value ? htmlFormat.value : isImage.value ? imageFormat.value : exportType.value
   const options: Record<string, unknown> = {
-    type: isImage.value ? imageFormat.value : exportType.value,
+    type,
     pageSize: pageSize.value,
     pageSizeWidth: pageSizeWidth.value,
     pageSizeHeight: pageSizeHeight.value,
@@ -506,8 +561,13 @@ const handleClicked = () => {
       imagePadding: imagePadding.value,
       imageQuality: 92
     })
-  } else if (!isPrintable.value) {
-    options.htmlTitle = htmlTitle.value
+  } else if (isHtml.value) {
+    Object.assign(options, {
+      htmlTitle: htmlTitle.value,
+      htmlSidebarOutline: !isUnstyledHtml.value && htmlSidebarOutline.value,
+      htmlHeader: htmlHeader.value,
+      htmlFooter: htmlFooter.value
+    })
   }
 
   if (fontSettingsOverwrite.value) {
@@ -552,38 +612,10 @@ const handleClicked = () => {
 }
 
 const onSelectChange = (key: string, value: unknown) => {
-  const state: Record<string, Ref<unknown>> = {
-    htmlTitle,
-    imageFormat,
-    imageWidth,
-    imageScale,
-    imagePadding,
-    pageSize,
-    isLandscape,
-    fontSettingsOverwrite,
-    fontFamily,
-    fontSize,
-    lineHeight,
-    autoNumberingHeadings,
-    showFrontMatter,
-    theme,
-    headerType,
-    headerTextLeft,
-    headerTextCenter,
-    headerTextRight,
-    footerType,
-    footerTextLeft,
-    footerTextCenter,
-    footerTextRight,
-    headerFooterCustomize,
-    headerFooterStyled,
-    headerFooterFontSize,
-    tocIncludeTopHeading,
-    tocTitle
-  }
-  if (key in state) {
-    state[key]!.value = value
-  }
+  const setting = persistableSettings[key]
+  if (!setting || typeof setting.value !== typeof value) return
+  if (key === 'htmlFormat' && value !== 'styledHtml' && value !== 'html') return
+  setting.value = value
 }
 
 const loadThemesFromDisk = async () => {
@@ -640,6 +672,15 @@ defineExpose({ showDialog })
 .label ~ div {
   margin-right: 20px;
 }
+.html-export-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.html-export-text label:not(:first-child) {
+  margin-top: 4px;
+}
 .text {
   white-space: pre-wrap;
   word-break: break-word;
@@ -678,14 +719,5 @@ defineExpose({ showDialog })
 
 .print-settings-dialog .el-tabs__content::-webkit-scrollbar:vertical {
   width: 5px;
-}
-
-.el-input-number {
-  & div {
-    background: var(--inputBgColor);
-  }
-  & input {
-    border: none !important;
-  }
 }
 </style>

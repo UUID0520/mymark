@@ -86,6 +86,7 @@ export const it = {
         'Copied': 'Copiato',
         'Copy failed': 'Copia non riuscita',
         'Document': 'Documento',
+        'Table of contents': 'Sommario',
         'Read-only document': 'Documento in sola lettura',
         'Input Language Identifier...': 'Inserisci l\'identificatore della lingua…',
         // emojiPicker

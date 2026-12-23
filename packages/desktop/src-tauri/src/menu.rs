@@ -257,6 +257,18 @@ const READING_MODE_IDS: &[&str] = &[
     "focusModeMenuItem",
 ];
 
+pub(crate) const WYSIWYG_EDIT_ITEMS: &[(&str, &str)] = &[
+    ("edit.move-block-up", "menu.edit.moveBlockUp"),
+    ("edit.move-block-down", "menu.edit.moveBlockDown"),
+    ("edit.delete-range", "menu.edit.deleteRange"),
+    ("edit.select-table-cell", "menu.edit.selectTableCell"),
+    ("edit.select-table-row", "menu.edit.selectTableRow"),
+];
+
+fn wysiwyg_edits_enabled(flags: &PreservedMenuFlags) -> bool {
+    flags.has_document && !flags.reading_mode && !flags.source_code_mode
+}
+
 fn normalize_muda_accelerator(accel: Option<String>) -> Option<String> {
     let raw = accel?;
     let trimmed = raw.trim();
@@ -448,6 +460,16 @@ impl WindowMenuState {
             }
             if let Some(sub) = self.submenus.get(id) {
                 let _ = sub.set_enabled(eff);
+            }
+        }
+        self.sync_wysiwyg_edit_items();
+    }
+
+    fn sync_wysiwyg_edit_items(&self) {
+        let enabled = wysiwyg_edits_enabled(&self.flags);
+        for &(id, _) in WYSIWYG_EDIT_ITEMS {
+            if let Some(item) = self.items.get(id) {
+                let _ = item.set_enabled(enabled);
             }
         }
     }
@@ -972,6 +994,7 @@ impl AppMenuManager {
             state.set_checked("sourceCodeModeMenuItem", v);
             state.set_enabled_base("typewriterModeMenuItem", !v);
             state.set_enabled_base("focusModeMenuItem", !v);
+            state.sync_wysiwyg_edit_items();
         }
     }
 
@@ -994,6 +1017,7 @@ impl AppMenuManager {
             state.set_checked("sourceCodeModeMenuItem", enabled);
             state.set_enabled_base("typewriterModeMenuItem", !enabled);
             state.set_enabled_base("focusModeMenuItem", !enabled);
+            state.sync_wysiwyg_edit_items();
         }
     }
 
@@ -1202,7 +1226,7 @@ impl AppMenuManager {
         checks.insert("lfLineEndingMenuItem".into(), lf);
         submenus.insert("lineEndingMenuItem".into(), le_sub.clone());
 
-        SubmenuBuilder::new(app, t("menu.edit.edit"))
+        let mut edit_menu = SubmenuBuilder::new(app, t("menu.edit.edit"))
             .item(&undo)
             .item(&redo)
             .separator()
@@ -1218,7 +1242,16 @@ impl AppMenuManager {
             .separator()
             .item(&duplicate)
             .item(&create_para)
-            .item(&delete_para)
+            .item(&delete_para);
+
+        // A native accelerator would intercept these shortcuts even while an input field has focus.
+        for &(id, label) in WYSIWYG_EDIT_ITEMS {
+            let item = new_item(app, id, &t(label), true, None)?;
+            edit_menu = edit_menu.item(&item);
+            items.insert(id.into(), item);
+        }
+
+        edit_menu
             .separator()
             .item(&find)
             .item(&find_next)
@@ -1266,7 +1299,9 @@ impl AppMenuManager {
             checks.insert(check_id.into(), chk.clone());
             builder = builder.item(&chk);
         }
-        builder = builder.separator();
+        builder = builder
+            .item(&new_item(app, "paragraph.table-of-contents", &t("menu.paragraph.tableOfContents"), true, kb.get_accelerator("paragraph.table-of-contents"))?)
+            .separator();
 
         for &(check_id, cmd_id, i18n_key, _) in PARA_LIST_ITEMS {
             let chk = new_check(app, cmd_id, &t(i18n_key), true, false, kb.get_accelerator(cmd_id))?;
@@ -1576,7 +1611,7 @@ impl AppMenuManager {
             "edit",
             t("menu.edit.edit"),
             true,
-            vec![
+            [
                 tpl_item("edit.undo", t("menu.edit.undo"), effective_enabled(flags, "undoMenuItem", true), kb.get_accelerator("edit.undo")),
                 tpl_item("edit.redo", t("menu.edit.redo"), effective_enabled(flags, "redoMenuItem", true), kb.get_accelerator("edit.redo")),
                 tpl_separator(),
@@ -1593,6 +1628,12 @@ impl AppMenuManager {
                 tpl_item("edit.duplicate", t("menu.edit.duplicate"), effective_enabled(flags, "duplicateMenuItem", true), kb.get_accelerator("edit.duplicate")),
                 tpl_item("edit.create-paragraph", t("menu.edit.createParagraph"), effective_enabled(flags, "createParagraphMenuItem", true), kb.get_accelerator("edit.create-paragraph")),
                 tpl_item("edit.delete-paragraph", t("menu.edit.deleteParagraph"), effective_enabled(flags, "deleteParagraphMenuItem", true), kb.get_accelerator("edit.delete-paragraph")),
+            ]
+            .into_iter()
+            .chain(WYSIWYG_EDIT_ITEMS.iter().map(|&(id, label)| {
+                tpl_item(id, t(label), wysiwyg_edits_enabled(flags), kb.get_accelerator(id))
+            }))
+            .chain([
                 tpl_separator(),
                 tpl_item("edit.find", t("menu.edit.find"), true, kb.get_accelerator("edit.find")),
                 tpl_item("edit.find-next", t("menu.edit.findNext"), true, kb.get_accelerator("edit.find-next")),
@@ -1609,7 +1650,8 @@ impl AppMenuManager {
                     effective_enabled(flags, "lineEndingMenuItem", true),
                     line_ending_items,
                 ),
-            ],
+            ])
+            .collect(),
         )
     }
 
@@ -1636,6 +1678,7 @@ impl AppMenuManager {
             }
             items.push(tpl_check(cmd_id, t(i18n_key), true, flags.current_paragraph == kind, kb.get_accelerator(cmd_id)));
         }
+        items.push(tpl_item("paragraph.table-of-contents", t("menu.paragraph.tableOfContents"), true, kb.get_accelerator("paragraph.table-of-contents")));
         items.push(tpl_separator());
         for &(_, cmd_id, i18n_key, kind) in PARA_LIST_ITEMS {
             items.push(tpl_check(cmd_id, t(i18n_key), true, flags.current_paragraph == kind, kb.get_accelerator(cmd_id)));
@@ -1953,6 +1996,37 @@ mod tests {
                 collect_labels(sub, out);
             }
         }
+    }
+
+    #[test]
+    fn wysiwyg_edit_commands_follow_document_mode() {
+        let temp = tempfile::tempdir().unwrap();
+        let manager = make_manager(&temp.path().to_string_lossy());
+        let window = "editor";
+        manager.windows.lock().unwrap().insert(
+            window.into(),
+            WindowMenuState::empty(PreservedMenuFlags::new(false, false, false)),
+        );
+
+        let check_commands = |enabled| {
+            let template = manager.get_application_menu_template(window);
+            for &(id, _) in WYSIWYG_EDIT_ITEMS {
+                let item = find_item(&template, id).unwrap();
+                assert_eq!(item.enabled, Some(enabled), "{id}");
+                assert!(item.accelerator.is_some(), "{id}");
+            }
+        };
+
+        check_commands(true);
+        manager.update_source_code_mode(window, true);
+        check_commands(false);
+        manager.update_source_code_mode(window, false);
+        manager.update_reading_mode(window, true, true);
+        check_commands(false);
+        manager.update_reading_mode(window, false, false);
+        check_commands(false);
+        manager.update_reading_mode(window, false, true);
+        check_commands(true);
     }
 
     #[test]

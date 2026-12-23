@@ -15,8 +15,69 @@ import notice from '@/services/notification'
 import { t } from '../i18n'
 import type { RecentDocument } from '@shared/types/ipc'
 
-const SPECIAL_CHARS = /[\[\]\\^$.\|\?\*\+\(\)\/]{1}/g // eslint-disable-line no-useless-escape
-const PATH_SEPARATOR = /[\\/]/
+const PROJECT_RESULT_LIMIT = 30
+
+interface QuickOpenMatch {
+  priority: number
+  gaps: number
+  index: number
+}
+
+interface RankedPath {
+  pathname: string
+  removable: boolean
+  match: QuickOpenMatch
+}
+
+const orderedMatch = (value: string, parts: string[], priority: number): QuickOpenMatch | null => {
+  let index = -1
+  let offset = 0
+  let length = 0
+  for (const part of parts) {
+    const next = value.indexOf(part, offset)
+    if (next < 0) return null
+    if (index < 0) index = next
+    offset = next + part.length
+    length += part.length
+  }
+  return { priority, gaps: offset - Math.max(0, index) - length, index }
+}
+
+const compareMatches = (first: RankedPath, second: RankedPath): number =>
+  first.match.priority - second.match.priority ||
+  first.match.gaps - second.match.gaps ||
+  first.match.index - second.match.index
+
+const createPathMatcher = (rawQuery: string): ((pathname: string) => QuickOpenMatch | null) => {
+  const query = rawQuery.replaceAll('\\', '/').toLowerCase()
+  const matchPath = query.includes('/')
+  const hasWildcard = query.includes('*')
+  const includeExtension = hasMarkdownExtension(query)
+  const parts = hasWildcard ? query.split('*').filter(Boolean) : [query]
+  const letters = [...query]
+  return (pathname) => {
+    const path = pathname.replaceAll('\\', '/').toLowerCase()
+    if (matchPath) return orderedMatch(path, parts, 0)
+
+    const name = platformPath.basename(pathname).toLowerCase()
+    if (hasWildcard) {
+      return orderedMatch(name, parts, 2) ?? orderedMatch(path, parts, 4)
+    }
+
+    const stem = !includeExtension && hasMarkdownExtension(name)
+      ? name.slice(0, name.lastIndexOf('.'))
+      : name
+    const index = stem.indexOf(query)
+    if (index >= 0) {
+      const priority = stem === query ? 0 : index === 0 ? 1 : 2
+      return { priority, gaps: 0, index }
+    }
+    return orderedMatch(stem, letters, 3) ?? orderedMatch(path, parts, 4)
+  }
+}
+
+const escapeGlob = (value: string): string =>
+  value.replace(/[?[\]{}]/g, (character) => `[${character}]`)
 
 interface QuickOpenSubcommand {
   id: string
@@ -170,63 +231,56 @@ class QuickOpenCommand {
     const isRootDirOpened = !!rootPaths.length
     const recentGroup = t('commandPalette.recentlyOpened')
     const fileGroup = t('commandPalette.fileResults')
-    const re = this._createRegex(query)
-    const matchPath = PATH_SEPARATOR.test(query)
-    const items: QuickOpenSubcommand[] = []
+    const findMatch = createPathMatcher(query)
+    const recent: RankedPath[] = []
+    const project: RankedPath[] = []
     const seen = new Set<string>()
-    const pathMatches: Array<{ pathname: string; removable: boolean }> = []
 
-    const push = (pathname: string, group: string, removable: boolean): void => {
+    const collect = (pathname: string, removable: boolean, results: RankedPath[]): void => {
       if (!pathname || seen.has(pathname)) return
+      const match = findMatch(pathname)
+      if (!match) return
       seen.add(pathname)
-      items.push({
+      results.push({ pathname, removable, match })
+    }
+
+    const items = (paths: RankedPath[], group: string): QuickOpenSubcommand[] =>
+      paths.map(({ pathname, removable }) => ({
         id: pathname,
         group,
         ...(removable ? { removable: true } : {}),
         ...this._getPath(pathname)
-      })
-    }
+      }))
 
-    const addRecentMatch = (pathname: string, removable: boolean): void => {
-      if (matchPath) {
-        if (re.test(pathname)) push(pathname, recentGroup, removable)
-      } else if (re.test(platformPath.basename(pathname))) {
-        push(pathname, recentGroup, removable)
-      } else if (re.test(pathname)) {
-        pathMatches.push({ pathname, removable })
-      }
-    }
-
-    for (const document of this._recentDocuments) addRecentMatch(document.pathname, true)
+    for (const document of this._recentDocuments) collect(document.pathname, true, recent)
 
     for (const tab of _editorState.tabs) {
-      if (tab.pathname) addRecentMatch(tab.pathname, this._recentPaths.has(tab.pathname))
+      if (tab.pathname) collect(tab.pathname, this._recentPaths.has(tab.pathname), recent)
     }
-
-    pathMatches.forEach(({ pathname, removable }) => push(pathname, recentGroup, removable))
+    const recentItems = items(recent.sort(compareMatches), recentGroup)
 
     if (!isRootDirOpened) {
-      return items
+      return recentItems
+    }
+
+    const rankResults = (): QuickOpenSubcommand[] => {
+      if (project.length > PROJECT_RESULT_LIMIT) {
+        notice.notify({
+          title: this.description,
+          type: 'info',
+          message: t('commandPalette.fileResultsLimited', { count: PROJECT_RESULT_LIMIT })
+        })
+      }
+      project.sort(compareMatches)
+      return [...recentItems, ...items(project.slice(0, PROJECT_RESULT_LIMIT), fileGroup)]
     }
 
     return new Promise<QuickOpenSubcommand[]>((resolve, reject) => {
       let canceled = false
       const cancellable = this._directorySearcher.search(rootPaths, '', {
         didMatch: (result: unknown) => {
-          if (canceled || sequence !== this._sequence) return
-          push(result as string, fileGroup, false)
-        },
-        didSearchPaths: (numPathsFound: unknown) => {
-          // Cancel when more than 30 files were found. User should specify the search query.
-          if (sequence === this._sequence && !canceled && (numPathsFound as number) > 30) {
-            canceled = true
-            notice.notify({
-              title: this.description,
-              type: 'info',
-              message: t('search.searchLimited', { count: 30 })
-            })
-            cancellable.cancel()
-          }
+          if (canceled || sequence !== this._sequence || typeof result !== 'string') return
+          collect(result, false, project)
         },
         inclusions: this._getInclusions(query)
       })
@@ -239,8 +293,12 @@ class QuickOpenCommand {
 
       cancellable
         .then(() => {
-          if (sequence === this._sequence) this._cancelFn = null
-          resolve(items)
+          if (sequence !== this._sequence) {
+            resolve([])
+            return
+          }
+          this._cancelFn = null
+          resolve(rankResults())
         })
         .catch((error: unknown) => {
           if (sequence !== this._sequence) {
@@ -248,13 +306,13 @@ class QuickOpenCommand {
             return
           }
           this._cancelFn = null
-          if (items.length) {
+          if (recentItems.length || project.length) {
             notice.notify({
               title: this.description,
               type: 'warning',
               message: t('sideBar.search.partialSearch')
             })
-            resolve(items)
+            resolve(rankResults())
           } else {
             reject(error)
           }
@@ -262,26 +320,15 @@ class QuickOpenCommand {
     })
   }
 
-  private _createRegex = (query: string): RegExp =>
-    new RegExp(
-      query.replace(SPECIAL_CHARS, (p) => {
-        if (p === '*') return '.*'
-        return p === '\\' ? '\\\\' : `\\${p}`
-      }),
-      'i'
-    )
-
   _getInclusions = (query: string): string[] => {
-    // NOTE: This will fail on `foo.m` because we search for `foo.m.md`.
-    if (hasMarkdownExtension(query)) {
-      return [`*${query}`]
-    }
-
-    const inclusions: string[] = []
-    for (let i = 0; i < fileUtils.MARKDOWN_INCLUSIONS.length; ++i) {
-      inclusions[i] = `*${query}` + fileUtils.MARKDOWN_INCLUSIONS[i]
-    }
-    return inclusions
+    const normalized = query.replaceAll('\\', '/')
+    const explicit = normalized.includes('/') || normalized.includes('*')
+    const hasExtension = hasMarkdownExtension(normalized.toLowerCase())
+    const end = hasExtension ? normalized.lastIndexOf('.') : normalized.length
+    const stem = normalized.slice(0, end)
+    const glob = explicit ? escapeGlob(stem) : [...stem].map(escapeGlob).join('*')
+    if (hasExtension) return [`*${glob}${explicit ? '' : '*'}${normalized.slice(end)}`]
+    return fileUtils.MARKDOWN_INCLUSIONS.map((extension) => `*${glob}${extension}`)
   }
 
   _getPath = (pathname: string): { title?: string; description: string } => {

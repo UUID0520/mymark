@@ -5,6 +5,7 @@ export const de = {
         'Copy failed': 'Kopieren fehlgeschlagen. Bitte versuchen Sie es erneut.',
         'Read-only document': 'Schreibgeschütztes Dokument',
         'Document': 'Dokument',
+        'Table of contents': 'Inhaltsverzeichnis',
         'GitHub Alerts': 'GitHub-Hinweise',
         'GitHub Alert: NOTE': 'GitHub-Hinweis: NOTE',
         'GitHub Alert: TIP': 'GitHub-Hinweis: TIP',

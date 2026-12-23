@@ -335,6 +335,7 @@ export class Editor {
         const state = this.jsonState.getState();
 
         this.scrollPage = ScrollPage.create(muya, state);
+        this.scrollPage.refreshDocumentToc();
 
         this._dispatchEvents();
         // Hovering a rendered link wrapper dispatches `muya-link-tools` so the
@@ -580,6 +581,8 @@ export class Editor {
             const commit = () => {
                 this.jsonState.apply(operation);
                 this._updateBlocks(blockOperation, view, selection, () => this.jsonState.getState());
+                if (operation !== null && view !== 'rebuild')
+                    this.scrollPage!.refreshDocumentToc();
                 if (replay && !selection)
                     this.selection.clear();
                 debug.log(JSON.stringify(operation));

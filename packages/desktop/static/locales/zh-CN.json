@@ -80,6 +80,11 @@
       "duplicate": "创建副本",
       "createParagraph": "创建段落",
       "deleteParagraph": "删除段落",
+      "moveBlockUp": "向上移动",
+      "moveBlockDown": "向下移动",
+      "deleteRange": "按内容删除",
+      "selectTableCell": "选中单元格",
+      "selectTableRow": "选中表格行",
       "find": "查找",
       "replace": "替换",
       "findNext": "查找下一个",
@@ -102,6 +107,7 @@
       "promoteHeading": "提升标题级别",
       "demoteHeading": "降低标题级别",
       "table": "表格",
+      "tableOfContents": "目录",
       "codeFences": "代码围栏",
       "quoteBlock": "引用块",
       "githubAlerts": "GitHub 提示块",
@@ -218,6 +224,14 @@
     "lookUp": "查询“{selection}”",
     "insertParagraphBefore": "在前面插入段落",
     "insertParagraphAfter": "在后面插入段落",
+    "table": {
+      "insertRowAbove": "在上方插入行",
+      "insertRowBelow": "在下方插入行",
+      "insertColumnLeft": "在左侧插入列",
+      "insertColumnRight": "在右侧插入列",
+      "deleteRow": "删除行",
+      "deleteColumn": "删除列"
+    },
     "spelling": "拼写…",
     "changeLanguage": "更改语言…",
     "addToDictionary": "添加到词典",
@@ -282,6 +296,7 @@
       "createFile": "创建文件",
       "openFolder": "打开文件夹",
       "removeFolder": "从侧边栏移除",
+      "refreshFolder": "刷新文件夹",
       "retryFolder": "重试",
       "loadingFolder": "正在加载文件夹…",
       "unavailableFolder": "文件夹不可用",
@@ -294,6 +309,9 @@
       "expand": "展开目录",
       "collapse": "收起目录",
       "empty": "大纲内容为空",
+      "search": "搜索标题",
+      "noMatches": "没有匹配的标题",
+      "flat": "平铺标题列表",
       "resize": "调整目录宽度",
       "title": "目录",
       "expandAll": "全部展开",
@@ -356,6 +374,7 @@
     },
     "recentlyOpened": "最近打开",
     "fileResults": "文件结果",
+    "fileResultsLimited": "显示最匹配的 {count} 个项目文件。",
     "folders": "文件夹",
     "files": "文件",
     "removeFromRecent": "从最近使用中移除",
@@ -364,6 +383,14 @@
   },
   "exportSettings": {
     "title": "导出选项",
+    "html": {
+      "format": "HTML 样式",
+      "styled": "带主题样式",
+      "unstyled": "无样式",
+      "outline": "侧栏大纲",
+      "header": "网页页头",
+      "footer": "网页页尾"
+    },
     "page": {
       "label": "页面",
       "pageTitle": "页面标题",
@@ -561,6 +588,7 @@
         "title": "文本编辑器",
         "fontSize": "字体大小",
         "lineHeight": "行高",
+        "readingSpeed": "阅读速度（词/分钟）",
         "fontFamily": "字体系列",
         "contentWidth": "内容区宽度",
         "contentWidthNotes": "选择编辑器内容区的最大宽度。",
@@ -1015,7 +1043,11 @@
     "imageDrop": {
       "saveTitle": "保存文档以使用相对图片目录",
       "saveMessage": "保存文档后，图片将存入配置的相对目录。取消保存将把图片存入全局图片目录。",
-      "failed": "图片插入失败"
+      "saveDocumentFolderMessage": "保存文稿后，图片将存入该文稿指定的目录。取消将退出本次插入。",
+      "failed": "图片插入失败",
+      "documentFolderInvalid": "请在文稿的 typora-copy-images-to 字段填写有效的本地目录。",
+      "documentFolderSaveRequired": "请保存文稿，再将图片插入指定目录。",
+      "documentFolderWriteFailed": "无法将图片保存到 {path}。"
     },
     "insertTable": {
       "title": "插入表格",

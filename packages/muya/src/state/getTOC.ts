@@ -1,5 +1,6 @@
 import type Content from '../block/base/content';
 import type Parent from '../block/base/parent';
+import type { Labels } from '../inline/model/types';
 import type { Muya } from '../muya';
 import { parseInline } from '../inline/parser/lexer';
 import { tokensToInlineHtml, tokensToPlainText } from '../inline/projection';
@@ -18,7 +19,27 @@ interface IHeadingBlock extends Parent {
     meta: { level: number };
 }
 
+interface IHeadingProjections {
+    optionsKey: string;
+    labels: Labels;
+    items: WeakMap<Parent, { text: string; item: ITocItem }>;
+}
+
 const slugCache = new WeakMap<Parent, string>();
+const projectionCache = new WeakMap<Muya, IHeadingProjections>();
+
+function sameReferenceDefinitions(before: Labels, after: Labels): boolean {
+    if (before === after)
+        return true;
+    if (before.size !== after.size)
+        return false;
+    for (const [label, { href, title }] of after) {
+        const previous = before.get(label);
+        if (previous?.href !== href || previous?.title !== title)
+            return false;
+    }
+    return true;
+}
 
 export function stableSlug(block: Parent): string {
     let slug = slugCache.get(block);
@@ -29,17 +50,23 @@ export function stableSlug(block: Parent): string {
     return slug;
 }
 
-export function getTOC(muya: Muya): ITocItem[] {
+export function* getTocEntries(muya: Muya): IterableIterator<{ block: Parent; item: ITocItem }> {
     const { scrollPage } = muya.editor;
     if (!scrollPage)
-        return [];
+        return;
 
     // Headings are tokenized outside a rendered block, so the reference
     // definitions a heading may link to (`[text][ref]`) have to be collected
     // here instead of from the block's own inline renderer.
     const labels = muya.editor.inlineEngine.collectReferenceDefinitions();
-
-    const items: ITocItem[] = [];
+    const { cjkEmphasis, superSubScript, footnote, texMathDollars, texMathGfm, texMathSingleBackslash, texMathDoubleBackslash, highlightSyntax, inlineDiff } = muya.options;
+    const options = { cjkEmphasis, superSubScript, footnote, texMathDollars, texMathGfm, texMathSingleBackslash, texMathDoubleBackslash, highlightSyntax, inlineDiff };
+    const optionsKey = JSON.stringify(options);
+    const previous = projectionCache.get(muya);
+    const items = previous && previous.optionsKey === optionsKey && sameReferenceDefinitions(previous.labels, labels)
+        ? previous.items
+        : new WeakMap<Parent, { text: string; item: ITocItem }>();
+    projectionCache.set(muya, { items, labels, optionsKey });
 
     for (const node of scrollPage.children.iterator()) {
         const { blockName } = node;
@@ -49,28 +76,34 @@ export function getTOC(muya: Muya): ITocItem[] {
         const block = node as IHeadingBlock;
         const head = block.children.head as Content | null;
         const text = head?.text ?? '';
+        const cached = items.get(block);
+        if (cached?.text === text && cached.item.lvl === block.meta.level) {
+            yield { block, item: cached.item };
+            continue;
+        }
 
         // One token pass feeds both serializations so the outline's shown text
         // and its slug stay in step; `githubSlug` has to match the anchor id the
         // HTML export injects from `heading.textContent`.
-        const { cjkEmphasis, superSubScript, footnote, texMathDollars, texMathGfm, texMathSingleBackslash, texMathDoubleBackslash, highlightSyntax, inlineDiff } = muya.options;
         const tokens = parseInline(text, {
             profile: blockName === 'atx-heading' ? 'atx-heading' : 'setext-heading',
             labels,
-            options: { cjkEmphasis, superSubScript, footnote, texMathDollars, texMathGfm, texMathSingleBackslash, texMathDoubleBackslash, highlightSyntax, inlineDiff },
+            options,
         });
 
         const content = tokensToPlainText(tokens).trim();
-        const contentHtml = tokensToInlineHtml(tokens).trim();
-
-        items.push({
+        const item: ITocItem = {
             content,
-            contentHtml,
+            contentHtml: tokensToInlineHtml(tokens).trim(),
             lvl: block.meta.level,
             slug: stableSlug(block),
             githubSlug: generateGithubSlug(content),
-        });
+        };
+        items.set(block, { text, item });
+        yield { block, item };
     }
+}
 
-    return items;
+export function getTOC(muya: Muya): ITocItem[] {
+    return Array.from(getTocEntries(muya), ({ item }) => ({ ...item }));
 }

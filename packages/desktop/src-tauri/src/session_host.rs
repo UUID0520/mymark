@@ -2869,7 +2869,17 @@ impl SessionHost {
         Ok(true)
     }
 
-    pub fn retry_root(&self, app: &AppHandle<Wry>, label: &str, key: &str) -> bool {
+    pub async fn retry_root(&self, app: &AppHandle<Wry>, label: &str, key: &str) -> bool {
+        let session_id = {
+            let reg = lock_unpoisoned(&self.windows);
+            reg.by_label.get(label).and_then(|meta| meta.session_id.clone())
+        };
+        let Some(sid) = session_id else {
+            return false;
+        };
+        let op_lock = self.window_op_lock(&sid);
+        let _guard = op_lock.lock().await;
+
         let result = {
             let mut reg = lock_unpoisoned(&self.windows);
             let Some(meta) = reg.by_label.get_mut(label) else {
@@ -2883,13 +2893,14 @@ impl SessionHost {
             return false;
         };
         self.watcher.unwatch(numeric_id, &old_path, WatchKind::Dir);
+        // The initial scan can emit immediately and its batches require the new token.
+        if let Some(win) = app.get_webview_window(label) {
+            emit_to_window(&win, "mt::project-roots-changed", snap);
+        }
         if let Some(root) = watch_root {
             let root_path = root.pathname.clone();
             self.watcher
                 .watch(numeric_id, &root_path, WatchKind::Dir, Some(root));
-        }
-        if let Some(win) = app.get_webview_window(label) {
-            emit_to_window(&win, "mt::project-roots-changed", snap);
         }
         true
     }
@@ -4103,7 +4114,7 @@ impl SessionHost {
             }
             "mt::project-retry-root" => {
                 let key = arg_str(&args, 0);
-                let ok = self.retry_root(app, &label, &key);
+                let ok = self.retry_root(app, &label, &key).await;
                 Ok(Value::Bool(ok))
             }
             "mt::project-move-item" => {
@@ -5664,6 +5675,9 @@ impl SessionHost {
             "edit.delete-paragraph" => {
                 emit_to_window(win, "mt::editor-edit-action", "deleteParagraph");
             }
+            id if crate::menu::WYSIWYG_EDIT_ITEMS.iter().any(|&(command, _)| command == id) => {
+                emit_to_window(win, "mt::editor-edit-action", id);
+            }
             "edit.find" => {
                 emit_to_window(win, "mt::editor-edit-action", "find");
             }
@@ -5698,6 +5712,7 @@ impl SessionHost {
             "paragraph.upgrade-heading" => emit_paragraph(win, "upgrade heading"),
             "paragraph.degrade-heading" => emit_paragraph(win, "degrade heading"),
             "paragraph.table" => emit_paragraph(win, "table"),
+            "paragraph.table-of-contents" => emit_paragraph(win, "table-of-contents"),
             "paragraph.code-fence" => emit_paragraph(win, "pre"),
             "paragraph.quote-block" => emit_paragraph(win, "blockquote"),
             "paragraph.github-alerts" => emit_paragraph(win, "github-alert NOTE"),

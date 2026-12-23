@@ -18,7 +18,7 @@ import { getClipboardImageFile, getCopyTextType, isHttpUrl, isStandaloneTableHtm
 import { pasteClipboardImage, readClipboardImage } from './image';
 import { hasMarkdownSource } from './markdownSource';
 import { mergePasteIntoHeading } from './mergePasteIntoHeading';
-import { insertImageSrc, replaceImageAt, resolveImageSrc } from './pasteImage';
+import { insertImageSrc, insertImageText, persistImageSrc, replaceImageAt, resolveImageSrc } from './pasteImage';
 import { getUrlPaste, pasteUrl } from './pasteUrl';
 import { PasteType } from './types';
 
@@ -610,6 +610,32 @@ async function pasteInternalImageText(clipboard: Clipboard, data: IPasteData): P
         await applyTextPaste(clipboard, textTarget, data.text, { ...data, html: '' });
 }
 
+async function pasteAcrossTextBlocks(clipboard: Clipboard, data: IPasteData): Promise<void> {
+    const { muya } = clipboard;
+    if (data.pasteType === PasteType.NORMAL) {
+        // A failed image copy must leave the range intact when it spans blocks.
+        const revision = muya.editor.jsonState.revision;
+        const initialSelection = JSON.stringify(muya.getSelectionState());
+        const selectionIsCurrent = () => !muya.isReadOnly && muya.editor.jsonState.revision === revision
+            && JSON.stringify(muya.getSelectionState()) === initialSelection;
+        const src = await resolveImageSrc(clipboard, data.imageFile);
+        if (!selectionIsCurrent())
+            return;
+        if (src !== null) {
+            const persisted = await persistImageSrc(clipboard, src);
+            if (persisted === null || !selectionIsCurrent())
+                return;
+            clipboard.cutHandler();
+            const block = clipboard.selection.getTextSelection()?.anchor.block;
+            if (block)
+                insertImageText(block, persisted);
+            return;
+        }
+    }
+    clipboard.cutHandler();
+    await applyPaste(clipboard, data);
+}
+
 async function pasteExternalData(clipboard: Clipboard, data: IPasteData, target: Content): Promise<void> {
     const { muya } = clipboard;
     const { imageFile, pasteType } = data;
@@ -640,8 +666,7 @@ async function pasteExternalData(clipboard: Clipboard, data: IPasteData, target:
         return;
 
     if (!isSelectionInSameBlock) {
-        clipboard.cutHandler();
-        await applyPaste(clipboard, data);
+        await pasteAcrossTextBlocks(clipboard, data);
         return;
     }
 

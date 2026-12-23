@@ -1,16 +1,18 @@
 import type Content from './block/base/content';
 import type Parent from './block/base/parent';
 import type { IHeadingFoldState } from './block/folding';
+import type TableBodyCell from './block/gfm/table/cell';
 import type { Listener, TEventListener } from './event/types';
 import type { ILocale } from './i18n/types';
 import type { IReplaceOption, ISearchOption } from './search/types';
 import type { IIndexCursor } from './selection/offsetCursor';
-import type { TSelectionState } from './selection/types';
+import type { ITextSelectionState, TSelectionState } from './selection/types';
 import type { ITocItem } from './state/getTOC';
 import type { IBulletListState, IOrderListState, ITableState, ITaskListState, TState } from './state/types';
 import type { IMuyaOptions, Nullable } from './types';
 import Format from './block/base/format';
 import { canTurnInto, insertBlockBelowByLabel, insertFrontMatterAtStart, replaceBlockByLabel } from './block/blockTransforms';
+import { lineDeletionRange, sentenceDeletionRange } from './block/deleteRange';
 import { getHeadingFoldState, revealBlock, setHeadingFoldState } from './block/folding';
 import { canConvertGithubAlert, convertGithubAlert } from './block/githubAlerts';
 import { ScrollPage } from './block/scrollPage';
@@ -26,6 +28,7 @@ import EventCenter from './event/index';
 import I18n from './i18n/index';
 import { selectedReadingText } from './inline/readingText';
 
+import { lineAtPoint } from './selection/dom';
 import {
     injectSentinels,
     injectStateSentinels,
@@ -54,6 +57,16 @@ export interface IMuyaPluginConstructor {
     pluginName: string;
     new(muya: Muya, options: Record<string, unknown>): unknown;
 }
+
+export type TTableEditAction
+    = | 'select-cell'
+        | 'select-row'
+        | 'insert-row-above'
+        | 'insert-row-below'
+        | 'insert-column-left'
+        | 'insert-column-right'
+        | 'delete-row'
+        | 'delete-column';
 
 interface IPlugin {
     plugin: IMuyaPluginConstructor;
@@ -1032,7 +1045,13 @@ export class Muya {
         if (!this.canMutate)
             return;
         const block = this._outmostBlockAtCursor();
-        if (!block)
+        if (block)
+            this._removeBlock(block);
+    }
+
+    private _removeBlock(block: Parent) {
+        const parent = block.parent;
+        if (!parent)
             return;
 
         let cursorBlock: Content | null = null;
@@ -1047,12 +1066,181 @@ export class Muya {
                 this,
                 deepClone(emptyStates.paragraph),
             );
-            block.parent!.insertAfter(newBlock, block);
+            parent.insertAfter(newBlock, block);
             cursorBlock = newBlock.lastContentInDescendant();
         }
 
         block.remove();
         cursorBlock?.setCursor(0, 0, true);
+    }
+
+    private _movableBlock(content: Content): Parent | null {
+        const block = content.closestBlock('table.row')
+            ?? content.closestBlock('list-item')
+            ?? content.getAnchor()
+            ?? content.outMostBlock;
+        return block?.isParent() ? block : null;
+    }
+
+    /** Move one sibling while retaining the selection's source offsets. */
+    moveBlock(direction: 'up' | 'down'): void {
+        if (!this.canMutate)
+            return;
+        const text = this.editor.selection.getTextSelection();
+        const selection = text ? null : this.getSelection();
+        const table = selection?.kind === SelectionType.TABLE ? selection : null;
+        const block = text ? this._movableBlock(text.focus.block) : table?.context.focusCell.row;
+        const anchorBlock = text ? this._movableBlock(text.anchor.block) : table?.context.anchorCell.row;
+        const parent = block?.parent;
+        if (!block || !parent || block !== anchorBlock)
+            return;
+
+        const neighbour = direction === 'up' ? block.prev : block.next;
+        if (!neighbour || block.blockName === 'frontmatter' || neighbour.blockName === 'frontmatter')
+            return;
+        if (block.blockName === 'table.row' && (!block.prev || !neighbour.prev))
+            return;
+
+        this.transact(() => {
+            block.insertInto(parent, direction === 'up' ? neighbour : neighbour.next);
+            if (text) {
+                this.setSelection(createTextSelectionState(text.anchor, text.focus));
+            }
+            else if (table) {
+                const row = table.context.focusCell.rowOffset;
+                this.setSelection({
+                    kind: SelectionType.TABLE,
+                    tablePath: table.context.table.path,
+                    anchor: { ...table.anchor, row },
+                    focus: { ...table.focus, row },
+                });
+            }
+        });
+    }
+
+    private _tableCell(target?: Element): TableBodyCell | null {
+        if (target) {
+            const cell = getBlock(target.closest('.mu-table-cell'));
+            return cell?.blockName === 'table.cell' && cell.outMostBlock && this.domNode.contains(target)
+                ? cell as TableBodyCell
+                : null;
+        }
+
+        const selection = this.getSelection();
+        if (selection?.kind === SelectionType.TABLE)
+            return selection.context.focusCell;
+        if (selection?.kind === SelectionType.TEXT)
+            return selection.context.focusBlock.closestBlock('table.cell') as TableBodyCell | null;
+        return null;
+    }
+
+    /** Apply the command at a context-menu target or at the active cell. */
+    editTable(action: TTableEditAction, target?: Element): void {
+        if (!this.canMutate)
+            return;
+        const cell = this._tableCell(target);
+        if (!cell)
+            return;
+        const { table, rowOffset: row, columnOffset: column } = cell;
+
+        if (action === 'select-cell' || action === 'select-row') {
+            const wholeRow = action === 'select-row';
+            this.setSelection({
+                kind: SelectionType.TABLE,
+                tablePath: table.path,
+                anchor: { row, column: wholeRow ? 0 : column },
+                focus: { row, column: wholeRow ? table.columnCount - 1 : column },
+            });
+            return;
+        }
+        if (row === 0 && (action === 'delete-row' || action === 'insert-row-above'))
+            return;
+
+        this.transact(() => {
+            let cursor: Nullable<Content>;
+            switch (action) {
+                case 'insert-row-above':
+                case 'insert-row-below': {
+                    const index = action === 'insert-row-above' ? row : row + 1;
+                    table.insertRow(index);
+                    cursor = table.cellAt(index, column)?.firstContentInDescendant();
+                    break;
+                }
+                case 'insert-column-left':
+                case 'insert-column-right': {
+                    const index = action === 'insert-column-left' ? column : column + 1;
+                    table.insertColumn(index);
+                    cursor = table.cellAt(row, index)?.firstContentInDescendant();
+                    break;
+                }
+                case 'delete-row':
+                    table.removeRow(row);
+                    cursor = table.cellAt(Math.min(row, table.rowCount - 1), column)?.firstContentInDescendant();
+                    break;
+                case 'delete-column':
+                    if (table.columnCount === 1) {
+                        this._removeBlock(table);
+                        return;
+                    }
+                    table.removeColumn(column);
+                    cursor = table.cellAt(row, Math.min(column, table.columnCount - 1))?.firstContentInDescendant();
+                    break;
+            }
+            cursor?.setCursor(0, 0, true);
+        });
+    }
+
+    /** Delete the sentence, source line, or data row containing the caret. */
+    deleteRangeAtCursor(): void {
+        if (!this.canMutate)
+            return;
+        const selection = this.getSelection();
+        if (selection?.kind === SelectionType.TABLE) {
+            if (selection.anchor.row === selection.focus.row)
+                this.editTable('delete-row');
+            return;
+        }
+        if (selection?.kind !== SelectionType.TEXT || !selection.context.isSelectionInSameBlock)
+            return;
+        const { offset } = selection.focus;
+        const { focusBlock: block } = selection.context;
+        const { text } = block;
+        if (!text.length && block.blockName === 'paragraph.content') {
+            const paragraph = block.getAnchor();
+            if (paragraph && (paragraph.prev || paragraph.next))
+                this.transact(() => this._removeBlock(paragraph));
+            return;
+        }
+
+        let start: number;
+        let end: number;
+        switch (block.blockName) {
+            case 'table.cell.content':
+                this.editTable('delete-row');
+                return;
+            case 'codeblock.content':
+                [start, end] = lineDeletionRange(text, offset);
+                break;
+            case 'paragraph.content':
+            case 'setextheading.content':
+                [start, end] = sentenceDeletionRange(text, offset);
+                break;
+            case 'atxheading.content': {
+                const body = atxHeadingBodyRange(text);
+                [start, end] = sentenceDeletionRange(text.slice(body.start, body.end), offset - body.start);
+                start += body.start;
+                end += body.start;
+                break;
+            }
+            default:
+                return;
+        }
+        if (start === end)
+            return;
+        this.transact(() => {
+            block.text = text.slice(0, start) + text.slice(end);
+            block.setCursor(start, start, true);
+        });
     }
 
     /**
@@ -1167,10 +1355,38 @@ export class Muya {
         if (!selection)
             return null;
 
+        return this._sourceOffsets(createTextSelectionState(selection.anchor, selection.focus));
+    }
+
+    /** Return the source line for the first visible text block, independent of the caret. */
+    getViewportSourceLine(): number | null {
+        const viewport = this.domNode.getBoundingClientRect();
+        const contents = this.domNode.querySelectorAll('.mu-content');
+        for (const element of contents) {
+            const rect = element.getBoundingClientRect();
+            if (rect.height === 0 || rect.bottom <= viewport.top || rect.top >= viewport.bottom)
+                continue;
+
+            const block = getBlock(element);
+            if (block?.isContent()) {
+                const clippedLine = rect.top < viewport.top
+                    ? lineAtPoint(this.domNode.ownerDocument, rect.left + 1, viewport.top + 1)
+                    : null;
+                const offset = clippedLine?.block === block ? clippedLine.start : 0;
+                const start = { path: block.path, offset, block };
+                const cursor = this._sourceOffsets(createTextSelectionState(start, start));
+                if (cursor?.focus)
+                    return cursor.focus.line;
+            }
+        }
+        return null;
+    }
+
+    private _sourceOffsets(selection: ITextSelectionState): IIndexCursor | null {
         // Serialize sentinels in a cloned state because the tree has no source-line map.
         const sentinelState = injectStateSentinels(
             this.editor.jsonState.getState(),
-            createTextSelectionState(selection.anchor, selection.focus),
+            selection,
         );
         if (!sentinelState)
             return null;

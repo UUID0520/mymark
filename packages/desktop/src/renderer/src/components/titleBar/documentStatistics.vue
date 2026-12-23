@@ -149,7 +149,7 @@ import type { FileWordCount } from '@shared/types/files'
 import { fileUtils } from '@/platform'
 import { usePreferencesStore } from '@/store/preferences'
 import { EDITOR_WIDTH_PRESETS, resolveEditorWidthPreset } from '@/util/editorWidth'
-import { formatCountPair, formatTimestamp } from './documentStatisticsFormat'
+import { formatCountPair, formatReadingMinutes, formatTimestamp } from './documentStatisticsFormat'
 import { loadStatMetric, saveStatMetric, type StatMetric } from './documentStatisticsPersistence'
 
 const props = defineProps<{
@@ -168,7 +168,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 const preferencesStore = usePreferencesStore()
-const { editorLineWidth } = storeToRefs(preferencesStore)
+const { editorLineWidth, readingSpeed } = storeToRefs(preferencesStore)
 
 const activeWidthPresetId = computed(() => resolveEditorWidthPreset(editorLineWidth.value))
 
@@ -216,11 +216,7 @@ const lineCount = computed(() => {
   return md.split(/\r?\n/).length
 })
 
-const readingMinutesText = computed(() => {
-  const words = props.wordCount?.word ?? 0
-  if (words <= 200) return '≤ 1'
-  return String(Math.ceil(words / 200))
-})
+const readingMinutesText = computed(() => formatReadingMinutes(props.wordCount?.word ?? 0, readingSpeed.value))
 
 const summaryRows = computed(() => {
   const metrics = props.wordCount

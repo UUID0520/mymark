@@ -1,3 +1,5 @@
+import { isWysiwygEditCommand } from './wysiwyg'
+
 const editingCommands = new Set([
   'file.save',
   'file.save-as',
@@ -21,6 +23,7 @@ const editingCommands = new Set([
 
 export const isReadingCommandAllowed = (id: string): boolean =>
   !editingCommands.has(id) &&
+  !isWysiwygEditCommand(id) &&
   !id.startsWith('format.') &&
   !id.startsWith('paragraph.') &&
   !id.startsWith('file.line-ending-') &&

@@ -5,6 +5,7 @@ export const fr = {
         'Copy failed': 'Échec de la copie. Veuillez réessayer.',
         'Read-only document': 'Document en lecture seule',
         'Document': 'Document',
+        'Table of contents': 'Table des matières',
         'GitHub Alerts': 'Alertes GitHub',
         'GitHub Alert: NOTE': 'Alerte GitHub: NOTE',
         'GitHub Alert: TIP': 'Alerte GitHub: TIP',

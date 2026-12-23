@@ -245,21 +245,18 @@ const setItemRef = (
 }
 
 const getPanelStyle = (depth: number): CSSProperties => {
-  const minWidth = depth === 0 ? webMenuState.minWidth : SUBMENU_MIN_WIDTH
+  const isRoot = depth === 0
+  const minWidth = isRoot ? webMenuState.minWidth : SUBMENU_MIN_WIDTH
   const pos = panelPositions[depth]
-  if (!pos) {
-    return {
-      left: depth === 0 ? `${webMenuState.position.x}px` : '0px',
-      top: depth === 0 ? `${webMenuState.position.y}px` : '0px',
-      minWidth: `${minWidth}px`,
-      visibility: 'hidden'
-    }
-  }
+  const maxHeight = isRoot && webMenuState.placement === 'top'
+    ? `${Math.max(0, webMenuState.position.y - VIEWPORT_MARGIN)}px`
+    : undefined
   return {
-    left: `${pos.left}px`,
-    top: `${pos.top}px`,
+    left: `${pos?.left ?? (isRoot ? webMenuState.position.x : 0)}px`,
+    top: `${pos?.top ?? (isRoot ? webMenuState.position.y : 0)}px`,
     minWidth: `${minWidth}px`,
-    visibility: pos.visible ? 'visible' : 'hidden'
+    maxHeight,
+    visibility: pos?.visible ? 'visible' : 'hidden'
   }
 }
 
@@ -282,9 +279,10 @@ const positionPanel = (depth: number): void => {
   const height = panelEl.offsetHeight || rect.height || 0
 
   if (depth === 0) {
+    const top = webMenuState.placement === 'top' ? webMenuState.position.y - height : webMenuState.position.y
     panelPositions[0] = {
       left: clampAxis(webMenuState.position.x, width, viewportWidth),
-      top: clampAxis(webMenuState.position.y, height, viewportHeight),
+      top: clampAxis(top, height, viewportHeight),
       visible: true
     }
     return
@@ -491,6 +489,11 @@ const moveActiveItem = (direction: 1 | -1): void => {
 
 const handleKeyDown = (event: KeyboardEvent): void => {
   if (!webMenuState.open || event.isComposing) return
+
+  if (event.key === 'Tab') {
+    closeWebMenu()
+    return
+  }
 
   if (event.key === 'Escape') {
     event.preventDefault()

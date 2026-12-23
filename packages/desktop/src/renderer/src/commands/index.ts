@@ -1,4 +1,5 @@
 import bus from '../bus'
+import { wysiwygEditCommands } from 'common/commands/wysiwyg'
 import { sendChannel, windowControl } from '@/platform'
 import { delay, isMac } from '@/util'
 import getCommandDescriptionById from './descriptions'
@@ -220,6 +221,13 @@ const commands: CommandDescriptor[] = [
       focusEditorAndExecute(() => bus.emit('deleteParagraph', 'deleteParagraph'))
     }
   },
+  ...wysiwygEditCommands.map(([id]) => ({
+    id,
+    execute: async() => {
+      await delay(150)
+      bus.emit('mt::editor-edit-action', id)
+    }
+  })),
   {
     id: 'edit.find',
     execute: async() => {

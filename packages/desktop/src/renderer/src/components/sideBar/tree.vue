@@ -332,7 +332,7 @@ const handleRootContextMenu = (
   showRootContextMenu(
     event,
     !!clipboard.value,
-    root.status === 'ready',
+    root.status,
     () => {
       void invokeChannel('mt::project-remove-root', root.key)
     },

@@ -497,10 +497,10 @@ export default class ExportMarkdown {
         const result = [];
         const {
             text,
-            meta: { type },
+            meta: { type, fenceLanguage },
         } = state;
         const lines = text.split('\n');
-        result.push(`${indent}\`\`\`${type}\n`);
+        result.push(`${indent}\`\`\`${fenceLanguage ?? type}\n`);
 
         for (const line of lines)
             result.push(`${indent}${line}\n`);

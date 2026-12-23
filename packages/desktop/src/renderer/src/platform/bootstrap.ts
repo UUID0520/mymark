@@ -1,5 +1,8 @@
 import { toKeyEvent } from 'common/localShortcut/accelerator'
 import { equalKeyEvents, isValidKeyBinding, type KeyEvent } from 'common/localShortcut/keymap'
+import { isWysiwygEditCommand } from 'common/commands/wysiwyg'
+import type { TTableEditAction } from '@muyajs/core'
+import bus from '@/bus'
 import { openWebMenu } from '@/components/webMenu/menuStore'
 import { installAssetHook } from './assets'
 import { fileUtils } from './fs'
@@ -195,6 +198,11 @@ const setupKeyboardShortcuts = async(): Promise<void> => {
       const { commandId } = matched
       if (NATIVE_CLIPBOARD_COMMANDS.has(commandId)) return
       if (isPlainInputElement(event.target) && TEXT_INPUT_LOCAL_COMMANDS.has(commandId)) return
+      if (
+        isWysiwygEditCommand(commandId) &&
+        (!targetEl?.closest('.mu-editor[contenteditable="true"]') ||
+          targetEl.closest('input, textarea, select'))
+      ) return
 
       event.preventDefault()
       event.stopPropagation()
@@ -213,11 +221,13 @@ interface CodeMirrorDomElement extends Element {
 
 const setupEditorContextMenu = (): void => {
   let requestSeq = 0
+  const tableActionPrefix = 'cm.table.'
 
   const openEditorContextMenu = async(
     params: Record<string, unknown>,
     x: number,
-    y: number
+    y: number,
+    tableCell?: HTMLTableCellElement | null
   ): Promise<void> => {
     const requestId = ++requestSeq
     try {
@@ -230,7 +240,15 @@ const setupEditorContextMenu = (): void => {
           sourceKey: 'editor-context-menu',
           minWidth: 188,
           onSelect: (item) => {
-            if (item.id) void executeCommand(item.id)
+            if (!item.id) return
+            if (item.id.startsWith(tableActionPrefix)) {
+              if (tableCell?.isConnected) {
+                const action = item.id.slice(tableActionPrefix.length) as TTableEditAction
+                bus.emit('table-context-edit', { action, target: tableCell })
+              }
+              return
+            }
+            void executeCommand(item.id)
           }
         }
       )
@@ -283,6 +301,8 @@ const setupEditorContextMenu = (): void => {
     const muEditor = target.closest('.mu-editor')
     if (!muEditor || muEditor.getAttribute('contenteditable') !== 'true') return
     if (target.closest('input, textarea, select')) return
+    const tableCell = target.closest<HTMLTableCellElement>('td.mu-table-cell')
+    const tableRow = tableCell?.parentElement
 
     const hasImageTarget =
       target.tagName === 'IMG' ||
@@ -303,6 +323,7 @@ const setupEditorContextMenu = (): void => {
         selectionText,
         wordUnderCursor,
         inputFieldType: undefined,
+        tableCellIsHeader: tableRow instanceof HTMLTableRowElement ? tableRow.rowIndex === 0 : undefined,
         editFlags: {
           canCut: hasSelection,
           canCopy: hasSelection,
@@ -313,7 +334,8 @@ const setupEditorContextMenu = (): void => {
         y: event.clientY
       },
       event.clientX,
-      event.clientY
+      event.clientY,
+      tableCell
     )
   })
 }

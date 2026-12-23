@@ -119,6 +119,44 @@ describe('multi-root renderer state (#2222)', () => {
     expect(store.CAPTURE_PROJECT_VIEW(workspace('/a')).roots[0].collapsedPaths).toEqual(['', 'closed'])
   })
 
+  it('rebuilds a refreshed tree with its open and closed folders and ignores the previous watch', () => {
+    const store = useProjectStore()
+    store.APPLY_ROOTS(snapshot(1, [root('/a'), root('/b')]))
+    store.LISTEN_FOR_UPDATE_PROJECT()
+    const event = getListener('mt::update-object-tree')
+    const folder = (name: string, watchToken: string) =>
+      event({}, { rootKey: '/a', watchToken, type: 'addDir', change: { pathname: `/a/${name}` } })
+    folder('open', '/a')
+    folder('closed', '/a')
+    const opened = store.roots[0].tree.folders.find(item => item.name === 'open')
+    if (!opened) throw new Error('Missing the expanded folder fixture')
+    store.SET_FOLDER_COLLAPSED(opened, false)
+    store.SET_FOLDER_COLLAPSED(store.roots[0].tree, true)
+    const secondRoot = store.roots[1].tree
+
+    const refreshed = root('/a', 'refreshed')
+    store.APPLY_ROOTS(snapshot(2, [{ ...refreshed, status: 'loading' }, root('/b')], 'status'))
+    folder('obsolete', '/a')
+    for (const name of ['open', 'closed']) folder(name, refreshed.watchToken)
+    getListener('mt::update-object-tree-batch')({}, {
+      rootKey: '/a',
+      watchToken: refreshed.watchToken,
+      events: [{
+        type: 'add',
+        change: { pathname: '/a/open/new.md', name: 'new.md', isFile: true, isMarkdown: true }
+      }]
+    })
+    store.APPLY_ROOTS(snapshot(3, [refreshed, root('/b')], 'status'))
+
+    expect(store.roots[0].tree.isCollapsed).toBe(true)
+    expect(store.roots[0].tree.folders.map(item => [item.name, item.isCollapsed])).toEqual([
+      ['closed', true],
+      ['open', false]
+    ])
+    expect(store.roots[0].tree.folders[1].files[0].name).toBe('new.md')
+    expect(store.roots[1].tree).toBe(secondRoot)
+  })
+
   it('labels same-name roots distinctly and keeps unavailable-root fold data', () => {
     const store = useProjectStore()
     store.APPLY_ROOTS(

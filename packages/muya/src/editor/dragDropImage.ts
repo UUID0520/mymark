@@ -206,6 +206,20 @@ async function persistDroppedImage(
         const newSrc = await imageAction({ src: path, alt: name, title: '' });
         if (muya.isReadOnly || !muya.isBlockInDocument(targetBlock))
             return;
+        if (newSrc === null) {
+            const content = targetBlock.firstContentInDescendant();
+            const placeholder = imageToMarkdown({ alt: loadingId, src: path });
+            if (content?.text === placeholder) {
+                const previous = targetBlock.prev;
+                targetBlock.remove();
+                previous?.lastContentInDescendant()?.setCursor(0, 0, true);
+            }
+            else if (content?.text.includes(placeholder)) {
+                content.text = content.text.replace(placeholder, '');
+                content.update();
+            }
+            return;
+        }
         const { src } = getImageSrc(path);
         if (src)
             muya.editor.inlineEngine.setImagePreview(newSrc, src);
@@ -237,7 +251,8 @@ async function insertPersistedImage(
     try {
         if (!await ready || muya.isReadOnly || !muya.isBlockInDocument(target.anchor))
             return;
-        const src = await muya.options.imageAction?.({ src: path, alt: name, title: '' }) ?? path;
+        const persisted = await muya.options.imageAction?.({ src: path, alt: name, title: '' });
+        const src = persisted === undefined ? path : persisted;
         if (!src || muya.isReadOnly || !muya.isBlockInDocument(target.anchor))
             return;
         insertImageParagraph(muya, target, imageToMarkdown({ alt: name, src }));

@@ -9,6 +9,7 @@ import { ChangeSource } from '../../types';
 import { isHTMLElement, isMouseEvent } from '../../utils';
 import logger from '../../utils/logger';
 import Parent from '../base/parent';
+import { DocumentToc } from '../documentToc';
 
 const debug = logger('scrollpage:');
 
@@ -19,6 +20,7 @@ interface IBlurFocus {
 
 export class ScrollPage extends Parent {
     private _blurFocus: IBlurFocus = { blur: null, focus: null };
+    private readonly _documentToc: DocumentToc;
 
     static override blockName = 'scrollpage';
 
@@ -68,6 +70,7 @@ export class ScrollPage extends Parent {
         this.classList = ['mu-container'];
 
         this.createDomNode();
+        this._documentToc = new DocumentToc(muya, this.domNode!);
         this._listenDomEvent();
     }
 
@@ -93,6 +96,11 @@ export class ScrollPage extends Parent {
                 return ScrollPage.loadBlock(block.name).create(muya, block);
             }),
         );
+        this.refreshDocumentToc();
+    }
+
+    refreshDocumentToc(): void {
+        this._documentToc.refresh();
     }
 
     /** One undo step, preserving adjacent block instances; the caller restores the replacement's selection. */

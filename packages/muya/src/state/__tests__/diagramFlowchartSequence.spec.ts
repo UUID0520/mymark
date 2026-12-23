@@ -29,6 +29,13 @@ function toMarkdown(states: IStateLike[]): string {
 }
 
 describe('diagram blocks — flowchart & sequence parity', () => {
+    it.each(['flow', 'Flow'])('keeps the Typora %s fence while using the flowchart renderer', (language) => {
+        const markdown = `\`\`\`${language}\nst=>start: Start\ne=>end: End\nst->e\n\`\`\`\n`;
+        const states = generate(markdown);
+        expect(states[0]).toMatchObject({ name: 'diagram', meta: { type: 'flowchart' } });
+        expect(toMarkdown(states)).toBe(markdown);
+    });
+
     it('parses a ```flowchart``` fence as a diagram block of type flowchart', () => {
         const md = `\`\`\`flowchart
 st=>start: Start

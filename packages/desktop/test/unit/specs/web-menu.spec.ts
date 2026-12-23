@@ -184,6 +184,25 @@ describe('WebContextMenu.vue', () => {
     document.body.innerHTML = ''
   })
 
+  it('anchors an upward menu above its trigger and limits the panel to the available height', async() => {
+    const wrapper = mountMenu()
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100)
+
+    try {
+      openWebMenu([{ id: 'file.new-tab', label: 'New Tab' }], { x: 50, y: 320 }, { placement: 'top' })
+      await nextTick()
+      await nextTick()
+      await nextTick()
+
+      const panel = getPanel()
+      expect(panel.style.top).toBe('220px')
+      expect(panel.style.maxHeight).toBe('312px')
+    } finally {
+      height.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
   it('omits check column when no checkable items exist and renders shortcuts and headers', async() => {
     const wrapper = mountMenu()
     openWebMenu(
@@ -203,7 +222,9 @@ describe('WebContextMenu.vue', () => {
     const items = panel.querySelectorAll<HTMLElement>('[role="menuitem"]')
     expect(items).toHaveLength(2)
     expect(items[0]?.querySelector('.web-menu-label')?.textContent).toBe('Cut')
-    expect(items[0]?.querySelector('.web-menu-shortcut')?.textContent).toBe('Ctrl+X')
+    expect(items[0]?.querySelector('.web-menu-shortcut')?.textContent).toBe(
+      process.platform === 'darwin' ? '⌘X' : 'Ctrl+X'
+    )
     expect(items[1]?.getAttribute('aria-disabled')).toBe('true')
 
     wrapper.unmount()

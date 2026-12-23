@@ -147,4 +147,23 @@ test.describe('02 — File open, save, external reload without false conflict, t
     expect(pageErrors).toEqual([])
     expect(consoleErrors).toEqual([])
   })
+
+  test('quick open ranks exact names and opens an ordered-character match in the project', async() => {
+    fs.writeFileSync(path.join(workspaceDir, 'README.md'), '# Fuzzy README target\n')
+    fs.writeFileSync(path.join(workspaceDir, 'rdme.md'), '# Exact target\n')
+    fs.writeFileSync(path.join(workspaceDir, 'ignored', 'rdme.md'), '# Ignored target\n')
+    app = await launchTauriApp({ args: [workspaceDir, path.join(workspaceDir, 'doc1.md')] })
+    const { page } = app
+    await expect(page.locator('.mu-editor')).toContainText('ATX heading level one')
+    await mtExecuteCommand(page, 'file.quick-open')
+
+    const palette = page.locator('.command-palette')
+    const input = palette.locator('input.search')
+    await input.pressSequentially('rdme')
+    const titles = palette.locator('.command-item .title')
+    await expect(titles).toHaveText(['rdme.md', 'README.md'])
+    await input.press('ArrowDown')
+    await input.press('Enter')
+    await expect(page.locator('.mu-editor')).toContainText('Fuzzy README target')
+  })
 })

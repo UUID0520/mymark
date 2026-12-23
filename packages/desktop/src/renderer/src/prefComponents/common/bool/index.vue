@@ -47,13 +47,6 @@ const status = computed({
 </script>
 
 <style>
-span.el-switch__core::after {
-  top: 3px;
-  left: 7px;
-  width: 10px;
-  height: 10px;
-}
-
 .el-switch .el-switch__core {
   border: 2px solid var(--iconColor);
   background: transparent;
@@ -64,8 +57,9 @@ span.el-switch__label {
   color: var(--editorColor50);
 }
 
-.el-switch:not(.is-checked) .el-switch__core::after {
-  background: var(--iconColor);
+.el-switch:not(.is-checked) .el-switch__action {
+  background-color: var(--iconColor);
+  transform: scale(0.8);
 }
 
 .el-switch.is-checked .el-switch__core {

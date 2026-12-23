@@ -43,6 +43,7 @@ export interface PreferencesState {
   editorFontFamily: string
   fontSize: number
   lineHeight: number
+  readingSpeed: number
   codeFontSize: number
   codeFontFamily: string
   codeBlockLineNumbers: boolean
@@ -187,6 +188,7 @@ export const usePreferencesStore = defineStore('preferences', {
       editorFontFamily: 'Open Sans',
       fontSize: 16,
       lineHeight: 1.6,
+      readingSpeed: 200,
       codeFontSize: 14,
       codeFontFamily: 'DejaVu Sans Mono',
       codeBlockLineNumbers: false,

@@ -80,6 +80,11 @@
       "duplicate": "Duplicate",
       "createParagraph": "Create Paragraph",
       "deleteParagraph": "Delete Paragraph",
+      "moveBlockUp": "Move Up",
+      "moveBlockDown": "Move Down",
+      "deleteRange": "Delete by Content",
+      "selectTableCell": "Select Table Cell",
+      "selectTableRow": "Select Table Row",
       "find": "Find",
       "replace": "Replace",
       "findNext": "Find Next",
@@ -102,6 +107,7 @@
       "promoteHeading": "Promote Heading",
       "demoteHeading": "Demote Heading",
       "table": "Table",
+      "tableOfContents": "Table of Contents",
       "codeFences": "Code Fences",
       "quoteBlock": "Quote Block",
       "githubAlerts": "GitHub Alerts",
@@ -218,6 +224,14 @@
     "lookUp": "Look Up \"{selection}\"",
     "insertParagraphBefore": "Insert Paragraph Before",
     "insertParagraphAfter": "Insert Paragraph After",
+    "table": {
+      "insertRowAbove": "Insert Row Above",
+      "insertRowBelow": "Insert Row Below",
+      "insertColumnLeft": "Insert Column Left",
+      "insertColumnRight": "Insert Column Right",
+      "deleteRow": "Delete Row",
+      "deleteColumn": "Delete Column"
+    },
     "spelling": "Spelling...",
     "changeLanguage": "Change Language...",
     "addToDictionary": "Add to Dictionary",
@@ -283,6 +297,7 @@
       "createFile": "Create File",
       "openFolder": "Open Folder",
       "removeFolder": "Remove from Sidebar",
+      "refreshFolder": "Refresh Folder",
       "retryFolder": "Retry",
       "loadingFolder": "Loading folder…",
       "unavailableFolder": "Folder unavailable",
@@ -294,6 +309,9 @@
       "expand": "Expand table of contents",
       "collapse": "Collapse table of contents",
       "empty": "Outline is empty",
+      "search": "Search headings",
+      "noMatches": "No matching headings",
+      "flat": "Flat heading list",
       "resize": "Resize table of contents",
       "title": "Table Of Contents",
       "expandAll": "Expand all",
@@ -356,6 +374,7 @@
     },
     "recentlyOpened": "recently opened",
     "fileResults": "file results",
+    "fileResultsLimited": "Showing the {count} closest project files.",
     "folders": "folders",
     "files": "files",
     "removeFromRecent": "Remove from Recently Opened",
@@ -365,6 +384,14 @@
   "exportSettings": {
     "autoNumberingHeadings": "Auto numbering headings",
     "title": "Export Options",
+    "html": {
+      "format": "HTML styles",
+      "styled": "With theme",
+      "unstyled": "Unstyled",
+      "outline": "Outline sidebar",
+      "header": "Web page header",
+      "footer": "Web page footer"
+    },
     "page": {
       "label": "Page",
       "pageTitle": "The page title",
@@ -561,6 +588,7 @@
         "title": "Text Editor",
         "fontSize": "Font size",
         "lineHeight": "Line height",
+        "readingSpeed": "Reading speed (words per minute)",
         "fontFamily": "Font family",
         "contentWidth": "Content width",
         "contentWidthNotes": "Choose the maximum width of the editor content area.",
@@ -1015,7 +1043,11 @@
     "imageDrop": {
       "saveTitle": "Save document to use a relative image directory",
       "saveMessage": "Saving the document will store the image in the configured relative directory. Canceling will store the image in the global image directory.",
-      "failed": "Could not insert the image"
+      "saveDocumentFolderMessage": "Save the document to use its image folder. Canceling will stop this insertion.",
+      "failed": "Could not insert the image",
+      "documentFolderInvalid": "Set a valid local folder in the document's typora-copy-images-to field.",
+      "documentFolderSaveRequired": "Save the document before inserting an image into its configured folder.",
+      "documentFolderWriteFailed": "Could not save the image in {path}."
     },
     "export": {
       "error": "Export error",

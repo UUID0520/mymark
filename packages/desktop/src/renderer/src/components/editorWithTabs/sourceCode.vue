@@ -434,7 +434,8 @@ const handleScrollToHeader = (slug: unknown) => {
 
 onMounted(() => {
   if (!currentTab.value) return
-  const { id } = currentTab.value
+  const { id, sourceViewportLine } = currentTab.value
+  currentTab.value.sourceViewportLine = undefined
   // Reset WYSIWYG scroll, block and cursor state; source mode uses different coordinates.
   currentTab.value.scrollTop = 0
   currentTab.value.blocks = undefined
@@ -446,7 +447,7 @@ onMounted(() => {
   const codeMirrorConfig: Record<string, unknown> = {
     value: markdown,
     lineNumbers: sourceCodeLineNumbers.value,
-    autofocus: true,
+    autofocus: sourceViewportLine === undefined,
     lineWrapping: true,
     styleActiveLine: true,
     extraKeys: getSourceExtraKeys(isWindows),
@@ -475,8 +476,8 @@ onMounted(() => {
 
   if (isValidMuyaIndexCursor(muyaIndexCursor)) {
     const { anchor, focus } = muyaIndexCursor
-    codeMirrorInstance.setSelection(anchor, focus, { scroll: true })
-  } else {
+    codeMirrorInstance.setSelection(anchor, focus, { scroll: sourceViewportLine === undefined })
+  } else if (sourceViewportLine === undefined) {
     setCursorAtFirstLine(codeMirrorInstance)
   }
 
@@ -487,11 +488,18 @@ onMounted(() => {
 
   // Pane resizing rewraps lines without triggering CodeMirror's window-resize listener.
   let measuredWidth = 0
+  let pendingViewportLine = sourceViewportLine
   resizeObserver = new ResizeObserver(([entry]) => {
     const width = entry.contentRect.width
     if (width <= 0 || width === measuredWidth) return
     measuredWidth = width
     codeMirrorInstance.refresh()
+    if (pendingViewportLine !== undefined) {
+      codeMirrorInstance.getInputField().focus({ preventScroll: true })
+      const top = codeMirrorInstance.heightAtLine(pendingViewportLine, 'window')
+      container.scrollTop += top - container.getBoundingClientRect().top
+      pendingViewportLine = undefined
+    }
     updateActiveHeadingFromScroll()
   })
   resizeObserver.observe(codeMirrorInstance.getWrapperElement())

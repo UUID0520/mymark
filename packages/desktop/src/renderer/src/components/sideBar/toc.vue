@@ -3,11 +3,37 @@
     class="side-bar-toc"
     :class="[{ 'side-bar-toc-overflow': !wordWrapInToc, 'side-bar-toc-wordwrap': wordWrapInToc }]"
   >
-    <el-tree
+    <div
       v-if="keyedToc.length"
+      class="outline-tools"
+    >
+      <el-input
+        v-model="query"
+        class="outline-search"
+        :aria-label="t('sideBar.toc.search')"
+        :placeholder="t('sideBar.toc.search')"
+        :prefix-icon="Search"
+        size="small"
+        clearable
+        @keydown.down.prevent="focusFirstHeading"
+        @keydown.enter="goToFirstMatch"
+      />
+      <button
+        type="button"
+        class="plain-button outline-flat-toggle"
+        :aria-pressed="flat"
+        :aria-label="t('sideBar.toc.flat')"
+        :title="t('sideBar.toc.flat')"
+        @click="flat = !flat"
+      >
+        <List aria-hidden="true" />
+      </button>
+    </div>
+    <el-tree
+      v-if="displayedToc.length"
       :key="currentFile?.id"
       ref="tocTreeRef"
-      :data="keyedToc"
+      :data="displayedToc"
       node-key="key"
       :default-expanded-keys="expandedKeys"
       :auto-expand-parent="false"
@@ -19,6 +45,7 @@
       @node-click="handleClick"
       @node-expand="onExpand"
       @node-collapse="onCollapse"
+      @keydown.enter.prevent="activateFocusedHeading"
     >
       <!-- Element Plus escapes `data.label`, so showing the heading HTML needs a
            scoped slot; re-add the label wrapper the default renderer would have
@@ -39,7 +66,7 @@
       class="outline-empty"
       role="status"
     >
-      {{ t('sideBar.toc.empty') }}
+      {{ t(keyedToc.length ? 'sideBar.toc.noMatches' : 'sideBar.toc.empty') }}
     </p>
   </div>
 </template>
@@ -53,7 +80,7 @@ import { deriveKeyedToc, type KeyedTocNode } from '@/util/tocKeys'
 import { sanitize, TOC_DOMPURIFY_CONFIG } from '@/util/dompurify'
 import bus from '../../bus'
 import { storeToRefs } from 'pinia'
-import { ArrowRight } from '@element-plus/icons-vue'
+import { ArrowRight, List, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import type { TreeInstance } from 'element-plus'
 
@@ -64,6 +91,8 @@ const editorStore = useEditorStore()
 const preferencesStore = usePreferencesStore()
 
 const tocTreeRef = ref<TreeInstance | null>(null)
+const query = ref('')
+const flat = ref(false)
 // Heading updates during a TOC jump describe the animation's intermediate
 // sections; they must not move the outline the user is browsing.
 let preserveOutlinePosition = false
@@ -111,11 +140,31 @@ const { wordWrapInToc } = storeToRefs(preferencesStore)
 // Stable per-node key so el-tree preserves the user's expand/collapse state
 // across content edits (#3028) and tab switches (#3791). See deriveKeyedToc.
 const keyedToc = computed<KeyedTocNode[]>(() => deriveKeyedToc(toc.value))
+const headingNodes = computed(() => {
+  const headings: KeyedTocNode[] = []
+  const collect = (nodes: KeyedTocNode[]): void => {
+    for (const node of nodes) {
+      headings.push(node)
+      collect(node.children)
+    }
+  }
+  collect(keyedToc.value)
+  return headings
+})
+const filter = computed(() => query.value.trim().toLocaleLowerCase())
+const flatView = computed(() => flat.value || filter.value.length > 0)
+const displayedToc = computed(() => {
+  if (!flatView.value) return keyedToc.value
+  return headingNodes.value
+    .filter(node => plainLabel(node).toLocaleLowerCase().includes(filter.value))
+    .map(node => ({ ...node, children: [] }))
+})
 
 const collapsedKeys = computed(() => new Set(currentFile.value?.tocCollapsedKeys ?? []))
 let restoringTree = false
 watch(() => currentFile.value?.id, () => {
   preserveOutlinePosition = false
+  query.value = ''
 })
 
 const onCollapse = (data: { key?: string }): void => {
@@ -132,18 +181,10 @@ const onExpand = (data: { key?: string }): void => {
   documentViewChanged()
 }
 
-const branchKeys = computed(() => {
-  const keys: string[] = []
-  const visit = (nodes: KeyedTocNode[]): void => {
-    for (const node of nodes) {
-      if (node.children.length) keys.push(node.key)
-      visit(node.children)
-    }
-  }
-  visit(keyedToc.value)
-  return keys
-})
-const canToggleAll = computed(() => branchKeys.value.length > 0)
+const branchKeys = computed(() =>
+  headingNodes.value.filter(node => node.children.length).map(node => node.key)
+)
+const canToggleAll = computed(() => !flatView.value && branchKeys.value.length > 0)
 const allCollapsed = computed(() => keyedToc.value.every(node =>
   !node.children.length || collapsedKeys.value.has(node.key)
 ))
@@ -169,11 +210,11 @@ const expandedKeys = computed<string[]>(() => {
   return keys
 })
 
-watch([() => currentFile.value?.id, keyedToc, collapsedKeys], async() => {
+watch([() => currentFile.value?.id, displayedToc, collapsedKeys], async() => {
   const tabId = currentFile.value?.id
   const nodes = keyedToc.value
   await nextTick()
-  if (tabId !== currentFile.value?.id || nodes !== keyedToc.value) return
+  if (tabId !== currentFile.value?.id || nodes !== keyedToc.value || flatView.value) return
   const tree = tocTreeRef.value
   if (!tree) return
 
@@ -204,15 +245,7 @@ watch([() => currentFile.value?.id, keyedToc, collapsedKeys], async() => {
 const activeNodeKey = computed<string>(() => {
   const slug = editorStore.activeHeadingSlug
   if (typeof slug !== 'string') return ''
-  const findKey = (nodes: KeyedTocNode[]): string => {
-    for (const node of nodes) {
-      if (node.slug === slug) return node.key
-      const found = findKey(node.children)
-      if (found) return found
-    }
-    return ''
-  }
-  return findKey(keyedToc.value)
+  return headingNodes.value.find(node => node.slug === slug)?.key ?? ''
 })
 
 // The current-node-key prop also expands ancestors, so synchronize only through
@@ -238,13 +271,32 @@ const revealActiveHeading = async(): Promise<void> => {
   if (bounds.top < viewport.top) treeElement.scrollTop += bounds.top - viewport.top - 8
   else if (bounds.bottom > viewport.bottom) treeElement.scrollTop += bounds.bottom - viewport.bottom + 8
 }
-watch([activeNodeKey, () => props.visible, keyedToc, expandedKeys], revealActiveHeading, { flush: 'post' })
+watch([activeNodeKey, () => props.visible, displayedToc, expandedKeys], revealActiveHeading, { flush: 'post' })
 
 const handleClick = (data: { slug?: unknown }): void => {
   // Skip headings without usable slugs; the editor resolves scroll targets by slug.
   if (typeof data.slug !== 'string' || data.slug.length === 0) return
   preserveOutlinePosition = true
   bus.emit('scroll-to-header', data.slug)
+}
+
+const focusFirstHeading = (): void => {
+  const tree = tocTreeRef.value?.$el as HTMLElement | undefined
+  tree?.querySelector<HTMLElement>('[role="treeitem"]')?.focus()
+}
+
+const goToFirstMatch = (event: KeyboardEvent): void => {
+  if (event.isComposing || !filter.value) return
+  const match = displayedToc.value[0]
+  if (match) handleClick(match)
+}
+
+const activateFocusedHeading = (event: KeyboardEvent): void => {
+  const key = event.target instanceof HTMLElement
+    ? event.target.closest<HTMLElement>('[role="treeitem"]')?.dataset.key
+    : undefined
+  const node = key ? tocTreeRef.value?.getNode(key) : undefined
+  if (node) handleClick(node.data)
 }
 </script>
 
@@ -265,6 +317,47 @@ const handleClick = (data: { slug?: unknown }): void => {
   font-size: 13px;
   text-align: center;
   color: var(--editorColor50);
+}
+
+.outline-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+}
+
+.outline-search {
+  flex: 1;
+  min-width: 0;
+  --el-input-bg-color: var(--inputBgColor);
+  --el-input-border-color: var(--editorColor10);
+  --el-input-hover-border-color: var(--editorColor30);
+  --el-input-placeholder-color: var(--sideBarColor);
+}
+
+.outline-search input.el-input__inner {
+  background: transparent;
+  border: 0;
+}
+
+.outline-flat-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  height: 26px;
+  border-radius: 4px;
+  color: var(--sideBarIconColor);
+}
+
+.outline-flat-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+
+.outline-flat-toggle:hover,
+.outline-flat-toggle[aria-pressed="true"] {
+  background: var(--sideBarItemHoverBgColor);
+  color: var(--sideBarColor);
 }
 
 .side-bar-toc .el-tree-node {

@@ -29,6 +29,7 @@ pub struct EditorContextMenuParams {
     pub selection_text: String,
     pub word_under_cursor: Option<String>,
     pub input_field_type: Option<String>,
+    pub table_cell_is_header: Option<bool>,
     #[serde(default)]
     pub edit_flags: ContextMenuEditFlags,
     #[serde(default)]
@@ -145,6 +146,27 @@ pub fn build_editor_context_menu_template(
     }
 
     if is_inside_editor {
+        if let Some(is_header) = params.table_cell_is_header {
+            items.push(MenuTemplateItem {
+                id: Some("cm.table".into()),
+                label: Some(t("menu.paragraph.table")),
+                item_type: Some("submenu".into()),
+                submenu: Some(vec![
+                    cm_item("cm.table.select-cell", t("menu.edit.selectTableCell"), true),
+                    cm_item("cm.table.select-row", t("menu.edit.selectTableRow"), true),
+                    cm_separator(),
+                    cm_item("cm.table.insert-row-above", t("contextMenu.table.insertRowAbove"), !is_header),
+                    cm_item("cm.table.insert-row-below", t("contextMenu.table.insertRowBelow"), true),
+                    cm_item("cm.table.insert-column-left", t("contextMenu.table.insertColumnLeft"), true),
+                    cm_item("cm.table.insert-column-right", t("contextMenu.table.insertColumnRight"), true),
+                    cm_separator(),
+                    cm_item("cm.table.delete-row", t("contextMenu.table.deleteRow"), !is_header),
+                    cm_item("cm.table.delete-column", t("contextMenu.table.deleteColumn"), true),
+                ]),
+                ..Default::default()
+            });
+            items.push(cm_separator());
+        }
         items.push(cm_item(
             "cm.insert-before",
             t("contextMenu.insertParagraphBefore"),
@@ -262,6 +284,42 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    #[test]
+    fn context_menu_table_edits_respect_header_and_read_only_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let spell = make_spellchecker(&temp.path().to_string_lossy());
+        let mut params = EditorContextMenuParams {
+            is_editable: true,
+            edit_flags: ContextMenuEditFlags {
+                can_edit_richly: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        for is_header in [false, true] {
+            params.table_cell_is_header = Some(is_header);
+            let items = build_editor_context_menu_template(&params, &spell);
+            let submenu = items.iter()
+                .find(|item| item.id.as_deref() == Some("cm.table"))
+                .unwrap()
+                .submenu.as_deref().unwrap();
+            assert_eq!(submenu.iter().filter(|item| item.id.is_some()).count(), 8);
+            for item in submenu.iter().filter(|item| item.id.is_some()) {
+                let protects_header = matches!(item.id.as_deref(),
+                    Some("cm.table.insert-row-above" | "cm.table.delete-row"));
+                assert_eq!(item.enabled, Some(!is_header || !protects_header), "{item:?}");
+            }
+            assert!(items.iter().any(|item| item.id.as_deref() == Some("cm.copy-as-rich")));
+        }
+
+        params.edit_flags.can_edit_richly = false;
+        let plain = build_editor_context_menu_template(&params, &spell);
+        assert!(plain.iter().all(|item| item.id.as_deref() != Some("cm.table")));
+        params.is_editable = false;
+        assert!(build_editor_context_menu_template(&params, &spell).is_empty());
     }
 
     #[test]

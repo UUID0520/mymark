@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import type { Muya } from '../../../muya';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ImageEditTool } from '..';
 import EventCenter from '../../../event';
+import { Muya } from '../../../muya';
+import { getImageInfo } from '../../../utils/image';
 
 // Verifies the ImageEditTool ↔ ImagePathPicker wiring: as the user types in
 // the image src input, the tool should call the host's `imagePathAutoComplete`
@@ -106,5 +107,27 @@ describe('imageEditTool — imagePathAutoComplete wiring', () => {
         await nextTick();
 
         expect(pickerSpy).not.toHaveBeenCalled();
+    });
+
+    it('restores the exact HTML image when saving its replacement is canceled', async () => {
+        const source = '<img width="40" src="https://example.com/original.png">';
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        const muya = new Muya(host, { markdown: source });
+        muya.init();
+        const imageAction = vi.fn().mockResolvedValue(null);
+        tool = new ImageEditTool(muya, { imageAction });
+        const block = muya.editor.scrollPage!.firstContentInDescendant()!;
+        const reference = block.domNode!.querySelector<HTMLElement>('.mu-inline-image')!;
+        muya.eventCenter.emit('muya-image-selector', { block, reference, imageInfo: getImageInfo(reference) });
+
+        const input = tool.container!.querySelector<HTMLInputElement>('input.src')!;
+        input.value = '/some/replacement.png';
+        input.dispatchEvent(new Event('input'));
+        tool.container!.querySelector<HTMLButtonElement>('button.role-button.link')!.click();
+
+        expect(imageAction).toHaveBeenCalledOnce();
+        await vi.waitFor(() => expect(muya.getMarkdown()).toBe(`${source}\n`));
+        muya.destroy();
     });
 });

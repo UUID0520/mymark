@@ -7,8 +7,22 @@ import {
 import {
   formatCount,
   formatCountPair,
+  formatReadingMinutes,
   formatTimestamp
 } from '@/components/titleBar/documentStatisticsFormat'
+
+describe('reading time', () => {
+  it('uses the configured speed while keeping short documents below a minute', () => {
+    expect(formatReadingMinutes(600, 200)).toBe('3')
+    expect(formatReadingMinutes(600, 300)).toBe('2')
+    expect(formatReadingMinutes(250, 300)).toBe('≤ 1')
+  })
+
+  it('uses the default speed for invalid older preference values', () => {
+    expect(formatReadingMinutes(600, 0)).toBe('3')
+    expect(formatReadingMinutes(600, Number.NaN)).toBe('3')
+  })
+})
 
 describe('document statistics persistence', () => {
   beforeEach(() => {

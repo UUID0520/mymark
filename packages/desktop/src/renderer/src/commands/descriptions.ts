@@ -1,4 +1,5 @@
 import { t } from '../i18n'
+import { wysiwygEditCommands } from 'common/commands/wysiwyg'
 
 const COMMAND_KEY_MAP: Record<string, string> = {
   'view.read-only-mode': 'readingMode.title',
@@ -52,6 +53,7 @@ const COMMAND_KEY_MAP: Record<string, string> = {
 
   'edit.create-paragraph': 'commands.edit.createParagraph',
   'edit.delete-paragraph': 'commands.edit.deleteParagraph',
+  ...Object.fromEntries(wysiwygEditCommands),
 
   'edit.find': 'commands.edit.find',
   'edit.find-next': 'commands.edit.findNext',

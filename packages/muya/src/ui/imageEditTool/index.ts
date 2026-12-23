@@ -48,7 +48,7 @@ type Options = {
      */
     imagePathAutoComplete?: (src: string) => Promise<IImagePathSuggestion[]>;
     /** Image upload action handler */
-    imageAction?: (state: IState) => Promise<string>;
+    imageAction?: (state: IState) => Promise<string | null>;
 } & IBaseOptions;
 
 /** Default float options for image edit tool */
@@ -402,13 +402,15 @@ export class ImageEditTool extends BaseFloat {
      */
     private async _replaceImageWithUpload(alt: string, src: string, title: string) {
         const targetBlock = this._block;
-        if (!targetBlock || this.muya.isReadOnly || !this.muya.isBlockInDocument(targetBlock))
+        const original = this._imageInfo;
+        if (!targetBlock || !original || this.muya.isReadOnly || !this.muya.isBlockInDocument(targetBlock))
             return;
+        const originalText = original.token.raw;
         // Create unique ID for loading state
         const loadingId = `loading-${getUniqueId()}`;
 
         // Show loading state
-        this._block!.replaceImage(this._imageInfo!, {
+        targetBlock.replaceImage(original, {
             alt: loadingId,
             src,
             title,
@@ -422,7 +424,7 @@ export class ImageEditTool extends BaseFloat {
 
         // Store local path mapping if available
         const { src: localPath } = getImageSrc(src);
-        if (localPath) {
+        if (uploadedSrc !== null && localPath) {
             this.muya.editor.inlineEngine.setImagePreview(uploadedSrc, localPath);
         }
 
@@ -432,14 +434,16 @@ export class ImageEditTool extends BaseFloat {
             targetBlock.domNode!,
         );
 
-        if (imageWrapper) {
-            const imageInfo = getImageInfo(imageWrapper);
-            targetBlock.replaceImage(imageInfo, {
-                alt,
-                src: uploadedSrc,
-                title,
-            });
+        if (!imageWrapper)
+            return;
+        const imageInfo = getImageInfo(imageWrapper);
+        if (uploadedSrc === null) {
+            const { start, end } = imageInfo.token.range;
+            targetBlock.text = targetBlock.text.slice(0, start) + originalText + targetBlock.text.slice(end);
+            targetBlock.update();
+            return;
         }
+        targetBlock.replaceImage(imageInfo, { alt, src: uploadedSrc, title });
     }
 
     /**

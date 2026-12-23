@@ -4,6 +4,7 @@ const { confirm, save, notify, file, store, preferences } = vi.hoisted(() => {
   const file = {
     id: 'original',
     pathname: '',
+    markdown: '',
     isPendingCreation: false,
     readOnly: false,
     modeChanging: false
@@ -33,6 +34,7 @@ describe('dropped images in a never-saved document', () => {
     Object.assign(file, {
       id: 'original',
       pathname: '',
+      markdown: '',
       isPendingCreation: false,
       readOnly: false,
       modeChanging: false
@@ -91,6 +93,21 @@ describe('dropped images in a never-saved document', () => {
   it('stops on a failed save instead of treating it as cancellation', async() => {
     save.mockResolvedValueOnce({ status: 'failed' })
     expect(await beforeImageDrop()).toBe(false)
+  })
+
+  it('stops a drop when saving a document with an explicit image folder is canceled', async() => {
+    file.markdown = '---\ntypora-copy-images-to: notebook.assets\n---\n'
+    preferences.imageInsertAction = 'upload'
+    save.mockResolvedValueOnce({ status: 'canceled' })
+
+    expect(await beforeImageDrop()).toBe(false)
+    expect(confirm).toHaveBeenCalledWith(
+      'editor.imageDrop.saveDocumentFolderMessage',
+      'editor.imageDrop.saveTitle',
+      expect.anything()
+    )
+    expect(await beforeImageDrop()).toBe(true)
+    expect(file.pathname).toBe('/notes/demo.md')
   })
 
   it('prompts for a CLI buffer that has a path but has not been created', async() => {

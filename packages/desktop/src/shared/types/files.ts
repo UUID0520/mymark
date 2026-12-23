@@ -79,6 +79,7 @@ export interface IFileState {
   tocCollapsedKeys?: string[]
   viewState?: DocumentViewState | null
   muyaIndexCursor: unknown
+  sourceViewportLine?: number
   notifications: FileNotification[]
   // Muya block tree; only populated for the actively edited tab.
   blocks?: unknown

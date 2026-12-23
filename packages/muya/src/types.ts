@@ -85,8 +85,8 @@ export interface IMuyaOptions {
     documentId?: () => string;
     /** Called after the copy event commits its text/HTML fallback to the OS clipboard. */
     clipboardWriteImage?: (data: IClipboardImageCopy) => Promise<boolean>;
-    /** Persist a different document's absolute image URL using the target's insert preferences. */
-    clipboardImageAction?: (src: string) => Promise<string>;
+    /** Persist a different document's absolute image URL, or return null to cancel the paste. */
+    clipboardImageAction?: (src: string) => Promise<string | null>;
     /**
      * Fetch HTML for pasted HTTP(S) links when the host can bypass browser
      * CSP/CORS restrictions. Muya parses the title and falls back to the URL
@@ -104,10 +104,10 @@ export interface IMuyaOptions {
      * toolbar, and by the drag-and-drop image handler, so a dropped local image
      * file is persisted exactly like one inserted through the toolbar. `src` is
      * an absolute local path (or a `data:` URL for a freshly pasted bitmap).
-     * Returning the original `src` keeps the path as-is; omitting the hook uses
-     * the raw `src` verbatim.
+     * Returning the original `src` keeps the path as-is. Return null to cancel insertion.
+     * Omitting the hook uses the raw `src` verbatim.
      */
-    imageAction?: (state: IImageActionState) => Promise<string>;
+    imageAction?: (state: IImageActionState) => Promise<string | null>;
     /**
      * Check whether a local image drop can proceed before changing the document.
      * Return undefined for immediate insertion, or a promise resolving to false

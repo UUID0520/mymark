@@ -17,6 +17,15 @@ import { editor } from '../helpers/selectors';
 const FLOWCHART_SOURCE = 'st=>start: Start\ne=>end: End\nst->e';
 
 test.describe('flowchart diagram', () => {
+    test('Typora flow fences render in the editor and HTML export', async ({ page }) => {
+        const markdown = ['```flow', FLOWCHART_SOURCE, '```', ''].join('\n');
+        await page.evaluate(text => window.muya!.setContent(text), markdown);
+        await expect(page.locator(`${editor.diagramPreview} svg`)).toBeVisible();
+        expect(await page.evaluate(() => window.muya!.getMarkdown())).toBe(markdown);
+        const html = await page.evaluate(text => new window.MarkdownToHtml!(text).generate(), markdown);
+        expect(html).toMatch(/class="flowchart"[^>]*>\s*<svg/);
+    });
+
     test('setContent with a flowchart diagram mounts an SVG in the preview', async ({ page }) => {
         await page.evaluate((text) => {
             const state: TState[] = [{
