@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPlatformPath, type PlatformPath } from 'common/filesystem/platformPath'
 
-const { confirm, save, notify, file, store, preferences } = vi.hoisted(() => {
+const { confirm, save, notify, file, store, preferences, pathHolder } = vi.hoisted(() => {
   const file = {
     id: 'original',
     pathname: '',
@@ -16,12 +17,28 @@ const { confirm, save, notify, file, store, preferences } = vi.hoisted(() => {
     notify: vi.fn(),
     file,
     store: { currentFile: file, FILE_SAVE: save },
-    preferences: { imageInsertAction: 'folder', imagePreferRelativeDirectory: true }
+    preferences: { imageInsertAction: 'folder', imagePreferRelativeDirectory: true },
+    pathHolder: { current: null as PlatformPath | null }
   }
 })
 
+pathHolder.current = createPlatformPath(false)
+const defaultPosixPath = createPlatformPath(false)
+
 vi.mock('element-plus', () => ({ ElMessageBox: { confirm } }))
 vi.mock('@/i18n', () => ({ t: (key: string) => key }))
+vi.mock('@/platform', () => ({
+  platformPath: new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        const active = pathHolder.current ?? defaultPosixPath
+        const value = active[prop as keyof PlatformPath]
+        return typeof value === 'function' ? value.bind(active) : value
+      }
+    }
+  )
+}))
 vi.mock('@/store/editor', () => ({ useEditorStore: () => store }))
 vi.mock('@/store/preferences', () => ({ usePreferencesStore: () => preferences }))
 vi.mock('@/services/notification', () => ({ default: { notify } }))
@@ -175,5 +192,95 @@ describe('dropped images in a never-saved document', () => {
     } finally {
       log.mockRestore()
     }
+  })
+})
+
+describe('dropped images with Windows document paths', () => {
+  beforeEach(() => {
+    pathHolder.current = createPlatformPath(true)
+    vi.clearAllMocks()
+    Object.assign(file, {
+      id: 'original',
+      pathname: '',
+      markdown: '',
+      isPendingCreation: false,
+      readOnly: false,
+      modeChanging: false
+    })
+    store.currentFile = file
+    Object.assign(preferences, { imageInsertAction: 'folder', imagePreferRelativeDirectory: true })
+    confirm.mockResolvedValue('confirm')
+    save.mockImplementation(async() => {
+      file.pathname = 'C:\\notes\\demo.md'
+      file.isPendingCreation = false
+      return { status: 'saved' }
+    })
+  })
+
+  afterEach(() => {
+    pathHolder.current = createPlatformPath(false)
+  })
+
+  it('requires saving an unsaved document folder override even when global action is upload', async() => {
+    preferences.imageInsertAction = 'upload'
+    file.markdown = '---\ntypora-copy-images-to: notebook.assets\n---\n'
+
+    confirm.mockRejectedValueOnce('cancel')
+    expect(await beforeImageDrop()).toBe(false)
+    expect(confirm).toHaveBeenCalledWith(
+      'editor.imageDrop.saveDocumentFolderMessage',
+      'editor.imageDrop.saveTitle',
+      expect.anything()
+    )
+    expect(save).not.toHaveBeenCalled()
+
+    expect(await beforeImageDrop()).toBe(true)
+    expect(file.pathname).toBe('C:\\notes\\demo.md')
+
+    // Once saved to a Windows drive path, subsequent drops never prompt again.
+    confirm.mockClear()
+    save.mockClear()
+    expect(await beforeImageDrop()).toBe(true)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the global action when saving a global-relative drop is dismissed on Windows', async() => {
+    preferences.imageInsertAction = 'folder'
+    preferences.imagePreferRelativeDirectory = true
+    file.pathname = ''
+
+    save.mockResolvedValueOnce({ status: 'canceled' })
+    expect(await beforeImageDrop()).toBe(true)
+    expect(file.pathname).toBe('')
+
+    confirm.mockRejectedValueOnce('close')
+    expect(await beforeImageDrop()).toBe(true)
+    expect(save).toHaveBeenCalledOnce()
+  })
+
+  it.each(['folder', 'upload', 'path'])(
+    'skips prompts for an already-saved Windows document with a backslash folder override (%s mode)',
+    async(mode) => {
+      preferences.imageInsertAction = mode
+      file.pathname = 'D:\\文档\\demo.md'
+      file.markdown = '---\ntypora-copy-images-to: .\\图片\\assets\n---\n'
+
+      expect(await beforeImageDrop()).toBe(true)
+      expect(confirm).not.toHaveBeenCalled()
+      expect(save).not.toHaveBeenCalled()
+    }
+  )
+
+  it('lets a saved invalid folder override reach the image action for specific error reporting', async() => {
+    file.pathname = 'C:\\notes\\demo.md'
+    file.markdown = '---\ntypora-copy-images-to: https://example.com/assets\n---\n'
+
+    expect(await beforeImageDrop()).toBe(true)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+
+    file.readOnly = true
+    expect(await beforeImageDrop()).toBe(false)
   })
 })
