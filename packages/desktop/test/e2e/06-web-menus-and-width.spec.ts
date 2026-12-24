@@ -379,7 +379,7 @@ test.describe('06 — Unified Web menus, zh-CN menu translations, and 3-tier con
 
     app = await launchTauriApp({
       args: [docPath],
-      preferences: { language: 'zh-CN', theme: 'dark', mermaidDarkTheme: 'dark' }
+      preferences: { language: 'zh-CN', theme: 'dark', followSystemTheme: false, mermaidDarkTheme: 'dark' }
     })
     const { page } = app
 

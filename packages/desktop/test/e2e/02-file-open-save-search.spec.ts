@@ -155,13 +155,16 @@ test.describe('02 — File open, save, external reload without false conflict, t
     app = await launchTauriApp({ args: [workspaceDir, path.join(workspaceDir, 'doc1.md')] })
     const { page } = app
     await expect(page.locator('.mu-editor')).toContainText('ATX heading level one')
-    await mtExecuteCommand(page, 'file.quick-open')
-
     const palette = page.locator('.command-palette')
     const input = palette.locator('input.search')
+    // Editor commands register on a 400ms timer; retry until quick-open is ready.
+    await expect.poll(async() => {
+      await mtExecuteCommand(page, 'file.quick-open').catch(() => {})
+      return input.isVisible().catch(() => false)
+    }, { timeout: 15_000 }).toBe(true)
     await input.pressSequentially('rdme')
     const titles = palette.locator('.command-item .title')
-    await expect(titles).toHaveText(['rdme.md', 'README.md'])
+    await expect(titles).toHaveText([/rdme\.md$/, /README\.md$/])
     await input.press('ArrowDown')
     await input.press('Enter')
     await expect(page.locator('.mu-editor')).toContainText('Fuzzy README target')

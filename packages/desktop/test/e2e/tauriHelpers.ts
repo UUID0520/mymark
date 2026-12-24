@@ -275,7 +275,12 @@ export const launchTauriApp = async(
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: [
+        `--remote-debugging-port=${port}`,
+        process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS?.trim()
+      ]
+        .filter(Boolean)
+        .join(' '),
       WEBVIEW2_USER_DATA_FOLDER: webView2DataDir,
       ...(options.env ?? {})
     }

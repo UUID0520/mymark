@@ -279,8 +279,11 @@ test.describe('03 — Local images (mtasset), protocol security, binary IPC & cl
       await expect(editor.locator('.mu-image-container img')).toHaveJSProperty('naturalWidth', 16)
 
       const destination = path.join(tempDir, entry.folder)
-      const names = fs.readdirSync(destination)
-      expect(names).toHaveLength(1)
+      // The atomic hash copy writes a `.tmp*` file before persisting the final name.
+      const listFinalFiles = (): string[] =>
+        fs.readdirSync(destination).filter((name) => !name.startsWith('.'))
+      await expect.poll(listFinalFiles).toHaveLength(1)
+      const names = listFinalFiles()
       expect(fs.readFileSync(path.join(destination, names[0]))).toEqual(fs.readFileSync(input))
       await mtExecuteCommand(page, 'file.save')
       await expect.poll(() => fs.readFileSync(entry.doc, 'utf8').replace(/\\+/g, '/'))
