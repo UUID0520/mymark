@@ -71,7 +71,10 @@ test.describe('math and diagrams', () => {
         // preview's data-start/data-end. That re-renders the token with the
         // caret *inside* it, dropping the `mu-hide` class and revealing the
         // editable `.mu-math-text` source span.
-        await page.locator(`${editor.mathRender} ${editor.katex}`).first().click();
+        // Click the visual math container rather than `.katex` itself: newer Chrome
+        // reports an extra 1×1 quad from the hidden `.katex-mathml` span at `.katex`'s
+        // top edge, making Playwright's click point land on `.mu-math-render`.
+        await page.locator(`${editor.mathRender} ${editor.katex} .katex-html`).first().click();
         await expect(mathWrapper).not.toHaveClass(/mu-hide/);
         await expect(page.locator(editor.inlineMathText).first()).toBeVisible();
 
