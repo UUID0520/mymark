@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use crate::filesystem::is_same_path;
+use crate::filesystem::{is_same_path, rename_path_no_overwrite};
 use crate::i18n::t;
 
 pub fn sidebar_move_reason_message(reason: &str) -> String {
@@ -31,7 +31,11 @@ pub fn rename_file_or_dir(src_path: &Path, new_path: &Path, replace: bool) -> Re
             fs::remove_file(new_path).map_err(|e| e.to_string())?;
         }
     }
-    fs::rename(src_path, new_path).map_err(|e| e.to_string())
+    if replace || same_target {
+        fs::rename(src_path, new_path).map_err(|e| e.to_string())
+    } else {
+        rename_path_no_overwrite(src_path, new_path).map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(test)]

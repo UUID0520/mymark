@@ -107,6 +107,7 @@
         <div
           :ref="el => registerRootRow(root, el as HTMLElement | null)"
           class="title project-root"
+          :class="{ active: root.tree.pathname === activeItem.pathname }"
           :data-tree-path="root.tree.pathname"
           data-tree-directory="true"
           role="button"
@@ -221,6 +222,7 @@ import OpenedFile from './treeOpenedTab.vue'
 import { MIN_VISIBLE_ROWS, useOpenedFilesResize } from './useOpenedFilesResize'
 import { useTabReorder } from '../useTabReorder'
 import { useTreeDragDrop } from './useTreeDragDrop'
+import { fileLinkHref } from '@/util/fileLink'
 import IconTooltip from '@/components/iconTooltip/index.vue'
 import bus from '../../bus'
 import { showRootContextMenu } from '../../contextMenu/sideBar'
@@ -240,7 +242,7 @@ import {
 } from './trashKey'
 import { shouldRenameSelection } from './renameKey'
 import { TREE_ROW_REGISTRY_KEY, toRowKey, type TreeRowRegistry } from './rowRegistry'
-import type { TabDescriptor } from './types'
+import type { TabDescriptor, TreeFileNode, TreeFolderNode } from './types'
 
 const { t } = useI18n()
 
@@ -517,6 +519,76 @@ const handleDocumentContextMenu = (event: MouseEvent): void => {
   projectStore.CLEAR_NAME_INPUT_STATE()
 }
 
+interface VisibleTreeRow {
+  node: TreeFolderNode | TreeFileNode
+  parent?: TreeFolderNode
+}
+
+const visibleTreeRows = computed(() => {
+  const rows: VisibleTreeRow[] = []
+  const visit = (folder: TreeFolderNode, parent?: TreeFolderNode): void => {
+    rows.push({ node: folder, parent })
+    if (folder.isCollapsed) return
+    for (const child of folder.folders) visit(child, folder)
+    for (const file of folder.files) rows.push({ node: file, parent: folder })
+  }
+  for (const root of roots.value) visit(root.tree)
+  return rows
+})
+
+const navigationKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'])
+
+const selectTreeNode = (node: VisibleTreeRow['node']): void => {
+  explicitReveal = null
+  revealVersion++
+  projectStore.CHANGE_ACTIVE_ITEM(node)
+  focusTree()
+  const row = findRow(node.pathname)
+  if (treeWrapper.value && row) scrollRowIntoView(treeWrapper.value, row)
+}
+
+const navigateTree = (event: KeyboardEvent): void => {
+  const rows = visibleTreeRows.value
+  if (!rows.length) return
+  const focusedPath = event.target instanceof HTMLElement ? event.target.dataset.treePath : undefined
+  const pathname = focusedPath ?? activeItem.value?.pathname
+  const index = rows.findIndex(({ node }) => isSamePathSync(node.pathname, pathname))
+  const entry = rows[index]
+  const key = event.key
+  event.preventDefault()
+  event.stopPropagation()
+
+  if (key === 'Home' || key === 'End' || key === 'ArrowUp' || key === 'ArrowDown' || !entry) {
+    const last = rows.length - 1
+    const next = key === 'Home' ? 0 : key === 'End' ? last
+      : key === 'ArrowUp' ? (index === -1 ? last : Math.max(0, index - 1))
+        : Math.min(last, index + 1)
+    selectTreeNode(rows[next].node)
+    return
+  }
+
+  const { node, parent } = entry
+  if (key === 'Enter') {
+    if (node.isDirectory) {
+      projectStore.SET_FOLDER_COLLAPSED(node, !node.isCollapsed)
+    } else if (node.isMarkdown) {
+      findRow(node.pathname)?.click()
+    } else {
+      editorStore.FORMAT_LINK_CLICK({ data: { href: fileLinkHref(node.pathname) }, dirname: '' })
+    }
+  } else if (key === 'ArrowLeft') {
+    if (node.isDirectory && !node.isCollapsed) {
+      selectTreeNode(node)
+      projectStore.SET_FOLDER_COLLAPSED(node, true)
+    } else if (parent) selectTreeNode(parent)
+  } else if (node.isDirectory) {
+    if (node.isCollapsed) {
+      selectTreeNode(node)
+      projectStore.SET_FOLDER_COLLAPSED(node, false)
+    } else if (rows[index + 1]?.parent === node) selectTreeNode(rows[index + 1].node)
+  }
+}
+
 const handleTreeKeydown = (event: KeyboardEvent): void => {
   const { target, key, metaKey } = event
   const editableTarget = isEditableTarget(target)
@@ -527,10 +599,20 @@ const handleTreeKeydown = (event: KeyboardEvent): void => {
   }
 
   const isEditingName = !!renameCache.value || !!createCacheDirname.value
+  const isButton = target instanceof Element && target.closest('button') !== null
+  if (navigationKeys.has(key) && !editableTarget && !isEditingName && !isButton &&
+    !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    navigateTree(event)
+    return
+  }
+  const selectedItem = visibleTreeRows.value.find(({ node }) =>
+    isSamePathSync(node.pathname, activeItem.value?.pathname)
+  )?.node
+  const projectRootPath = selectedItem ? projectStore.FIND_ROOT(selectedItem.pathname)?.pathname : undefined
   const shouldRename = shouldRenameSelection({
     key,
-    selection: activeItem.value,
-    projectRootPath: projectStore.FIND_ROOT(activeItem.value?.pathname || '')?.pathname,
+    selection: selectedItem,
+    projectRootPath,
     pathSeparator: PATH_SEPARATOR,
     isEditingName,
     editableTarget
@@ -545,8 +627,8 @@ const handleTreeKeydown = (event: KeyboardEvent): void => {
     key,
     metaKey,
     isMac,
-    selection: activeItem.value,
-    projectRootPath: projectStore.FIND_ROOT(activeItem.value?.pathname || '')?.pathname,
+    selection: selectedItem,
+    projectRootPath,
     pathSeparator: PATH_SEPARATOR,
     isEditingName,
     editableTarget
@@ -747,6 +829,9 @@ onUnmounted(() => {
 }
 .project-root {
   cursor: pointer;
+}
+.project-root.active {
+  background: var(--themeColor20);
 }
 .project-root:focus-visible {
   outline: 1px solid var(--focusColor);

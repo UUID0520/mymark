@@ -64,7 +64,7 @@
 import { computed, defineAsyncComponent, watch, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useMainStore } from '@/store'
 import { storeToRefs } from 'pinia'
-import { addStyles, addThemeStyle, addCustomStyle, type AddStylesOptions } from '@/util/theme'
+import { addStyles, addThemeStyle, addCustomStyle } from '@/util/theme'
 import Recent from '@/components/recent/index.vue'
 import EditorWithTabs from '@/components/editorWithTabs/index.vue'
 import EditorFooter from '@/components/editorWithTabs/EditorFooter.vue'
@@ -72,8 +72,7 @@ import TitleBar from '@/components/titleBar/index.vue'
 import SideBar from '@/components/sideBar/index.vue'
 import WebContextMenu from '@/components/webMenu/WebContextMenu.vue'
 import bus from '@/bus'
-import { DEFAULT_STYLE } from '@/config'
-import { bootInfo, hasMarkdownExtension, onEvent, sendChannel } from '@/platform'
+import { hasMarkdownExtension, onEvent, sendChannel } from '@/platform'
 import { useLayoutStore } from '@/store/layout'
 import { useListenForMainStore } from '@/store/listenForMain'
 import { usePreferencesStore } from '@/store/preferences'
@@ -357,17 +356,7 @@ onMounted(async () => {
   bus.on('rename', onLazyRenameDialog)
   bus.on('importDialog', onLazyImportDialog)
 
-  const bootPreferences = (bootInfo as { preferences?: Record<string, unknown> }).preferences
-  const bootUserData = (bootInfo as { userData?: Record<string, unknown> }).userData
-  if (bootPreferences) {
-    preferencesStore.SET_USER_PREFERENCE(bootPreferences)
-  } else if (window.marktext?.initialState) {
-    preferencesStore.SET_USER_PREFERENCE(window.marktext.initialState)
-  }
-  if (bootUserData) {
-    preferencesStore.SET_USER_PREFERENCE(bootUserData)
-  }
-
+  stopUserPreferenceListener = preferencesStore.LISTEN_FOR_USER_PREFERENCES()
   mainStore.LISTEN_WIN_STATUS()
   // Refresh command descriptions and keybindings in parallel with window session startup.
   void commandCenterStore.LISTEN_COMMAND_CENTER_BUS()
@@ -380,18 +369,6 @@ onMounted(async () => {
   projectStore.LISTEN_FOR_UPDATE_PROJECT()
   projectStore.LISTEN_FOR_LOAD_PROJECT()
   stopSidebarContextMenu = projectStore.LISTEN_FOR_SIDEBAR_CONTEXT_MENU()
-  if (bootPreferences) {
-    if (!bootUserData) {
-      sendChannel('mt::ask-for-user-data')
-    }
-    stopUserPreferenceListener = onEvent('mt::user-preference', (_e, preferences) => {
-      if (preferences && typeof preferences === 'object') {
-        preferencesStore.SET_USER_PREFERENCE(preferences as Record<string, unknown>)
-      }
-    })
-  } else {
-    preferencesStore.ASK_FOR_USER_PREFERENCE()
-  }
   preferencesStore.LISTEN_TOGGLE_VIEW()
   editorStore.LISTEN_SCREEN_SHOT()
   editorStore.LISTEN_FOR_READING_MODE()
@@ -433,26 +410,8 @@ onMounted(async () => {
   })
 
   nextTick(() => {
-    // `initialState` from bootstrap carries nullable URL params (string|null);
-    // `addStyles` requires non-null `theme` / `codeFontFamily` strings.
-    // Coalesce against boot preferences and DEFAULT_STYLE for every nullable field.
-    const init = window.marktext?.initialState
-    const style: AddStylesOptions = {
-      theme: (bootPreferences?.theme as string | undefined) ?? init?.theme ?? DEFAULT_STYLE.theme,
-      codeFontFamily:
-        (bootPreferences?.codeFontFamily as string | undefined) ??
-        init?.codeFontFamily ??
-        DEFAULT_STYLE.codeFontFamily,
-      codeFontSize:
-        (bootPreferences?.codeFontSize as string | number | undefined) ??
-        init?.codeFontSize ??
-        DEFAULT_STYLE.codeFontSize,
-      hideScrollbar:
-        (bootPreferences?.hideScrollbar as boolean | undefined) ??
-        init?.hideScrollbar ??
-        DEFAULT_STYLE.hideScrollbar
-    }
-    addStyles(style)
+    const { theme, codeFontFamily, codeFontSize, hideScrollbar } = preferencesStore
+    addStyles({ theme, codeFontFamily, codeFontSize, hideScrollbar })
   })
 })
 </script>

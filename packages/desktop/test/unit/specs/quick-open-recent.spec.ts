@@ -8,25 +8,23 @@ const NESTED = '/notes/archive/old.md'
 
 describe('QuickOpenRecentCommand', () => {
   let documents: { pathname: string; isDirectory: boolean }[]
-  let send: ReturnType<typeof vi.fn>
+  const send = vi.fn()
   let command: QuickOpenRecentCommand
 
   beforeEach(() => {
     documents = []
-    send = vi.fn()
+    send.mockClear()
     Object.assign(window, {
-      desktop: {
-        ipcRenderer: {
-          invoke: vi.fn(async() => documents),
-          send
-        }
-      },
-      marktext: { env: { windowId: 7 } },
+      marktext: { env: { windowId: 7 } }
+    })
+    window.__MT_TEST_PLATFORM__ = {
+      invokeChannel: vi.fn(async() => documents),
+      sendChannel: send,
       path: {
         basename: path.posix.basename,
         dirname: path.posix.dirname
       }
-    })
+    }
     command = new QuickOpenRecentCommand()
   })
 

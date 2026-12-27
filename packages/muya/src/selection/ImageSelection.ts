@@ -116,13 +116,17 @@ class ImageSelection {
             = this._muya.domNode
                 .querySelector<HTMLImageElement>(`#${imageId} img`)
                 ?.getAttribute('src') ?? '';
-        const src = getImageSrc(tokenSrc).src || imgSrc;
+        const src = this._imageSrc(tokenSrc, imgSrc);
 
         if (src) {
             this._muya.eventCenter.emit('preview-image', {
                 data: src,
             });
         }
+    }
+
+    private _imageSrc(tokenSrc: string, fallback: string): string {
+        return getImageSrc(tokenSrc, this._muya.options.imageRoot?.()).src || fallback;
     }
 
     private _handleClickInlineImage(event: Event, imageWrapper: HTMLElement) {
@@ -164,7 +168,7 @@ class ImageSelection {
                 && !imageWrapper.closest(LINK_SELECTOR)
             ) {
                 const tokenSrc = ('src' in imageInfo.token ? imageInfo.token.src : '') || imageInfo.token.attrs.src || '';
-                const src = getImageSrc(tokenSrc).src || target.getAttribute('src') || '';
+                const src = this._imageSrc(tokenSrc, target.getAttribute('src') ?? '');
                 if (src) {
                     eventCenter.emit('format-click', {
                         event,

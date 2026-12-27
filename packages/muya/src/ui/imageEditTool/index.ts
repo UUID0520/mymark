@@ -372,7 +372,8 @@ export class ImageEditTool extends BaseFloat {
             return;
         }
         // Direct replacement: no upload needed
-        if (!this.options.imageAction || URL_REG.test(src)) {
+        const originalSrc = this._imageInfo ? editableImageAttributes(this._imageInfo.token).src : '';
+        if (!this.options.imageAction || URL_REG.test(src) || src === originalSrc) {
             this._replaceImageDirect(alt, src, title);
             return;
         }
@@ -423,7 +424,7 @@ export class ImageEditTool extends BaseFloat {
             return;
 
         // Store local path mapping if available
-        const { src: localPath } = getImageSrc(src);
+        const { src: localPath } = getImageSrc(src, this.muya.options.imageRoot?.());
         if (uploadedSrc !== null && localPath) {
             this.muya.editor.inlineEngine.setImagePreview(uploadedSrc, localPath);
         }

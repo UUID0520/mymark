@@ -1,26 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-// `@/store/editor` transitively imports `@/config`, which reads
-// `window.path.sep` at module load (normally injected by the preload bridge).
-// It also reaches `window.desktop.clipboard` / `window.desktop.ipcRenderer`
-// at runtime. Stub the surfaces before the hoisted imports run.
-vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string; dirname: (p: string) => string }
-      desktop?: {
-        clipboard: { writeText: (s: string) => void }
-        ipcRenderer: { send: (...a: unknown[]) => void; on: (...a: unknown[]) => void }
-      }
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', dirname: (p: string) => p }
-  w.window.desktop ??= {
-    clipboard: { writeText: () => {} },
-    ipcRenderer: { send: () => {}, on: () => {} }
-  }
+const testPlatform = vi.hoisted(() => {
+  const platform = {
+    path: { sep: '/', dirname: (p: string) => p },
+    clipboard: { writeText: async() => true },
+    sendChannel: (..._args: unknown[]) => {},
+    onEvent: () => {}
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 
 // The notification service mounts Element Plus notifications; stub it so we can
@@ -44,7 +33,7 @@ describe('useEditorStore FORMAT_LINK_CLICK (anchor links)', () => {
     store.listToc = [{ githubSlug: 'installation', slug: 'uid-1', lvl: 2 }]
 
     const emitSpy = vi.spyOn(bus, 'emit')
-    const sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+    const sendSpy = vi.spyOn(testPlatform, 'sendChannel')
 
     store.FORMAT_LINK_CLICK({ data: { href: '#installation' }, dirname: '' })
 
@@ -57,7 +46,7 @@ describe('useEditorStore FORMAT_LINK_CLICK (anchor links)', () => {
     store.listToc = [{ githubSlug: 'installation', slug: 'uid-1', lvl: 2 }]
 
     const emitSpy = vi.spyOn(bus, 'emit')
-    const sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+    const sendSpy = vi.spyOn(testPlatform, 'sendChannel')
     const getByIdSpy = vi.spyOn(document, 'getElementById').mockReturnValue(null)
 
     store.FORMAT_LINK_CLICK({ data: { href: '#nope' }, dirname: '' })
@@ -76,7 +65,7 @@ describe('useEditorStore FORMAT_LINK_CLICK (anchor links)', () => {
     const fakeEl = document.createElement('a')
     const getByIdSpy = vi.spyOn(document, 'getElementById').mockReturnValue(fakeEl)
     const emitSpy = vi.spyOn(bus, 'emit')
-    const sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+    const sendSpy = vi.spyOn(testPlatform, 'sendChannel')
 
     store.FORMAT_LINK_CLICK({ data: { href: '#jump' }, dirname: '' })
 
@@ -115,7 +104,7 @@ describe('useEditorStore FORMAT_LINK_CLICK (anchor links)', () => {
     store.listToc = [{ githubSlug: 'installation', slug: 'uid-1', lvl: 2 }]
 
     const emitSpy = vi.spyOn(bus, 'emit')
-    const sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+    const sendSpy = vi.spyOn(testPlatform, 'sendChannel')
 
     store.FORMAT_LINK_CLICK({ data: { href: '#' }, dirname: '' })
 
@@ -128,7 +117,7 @@ describe('useEditorStore FORMAT_LINK_CLICK (anchor links)', () => {
     store.listToc = [{ githubSlug: 'installation', slug: 'uid-1', lvl: 2 }]
 
     const emitSpy = vi.spyOn(bus, 'emit')
-    const sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+    const sendSpy = vi.spyOn(testPlatform, 'sendChannel')
 
     const payload = { data: { href: 'http://x' }, dirname: '/docs' }
     store.FORMAT_LINK_CLICK(payload)
@@ -201,7 +190,7 @@ describe('useEditorStore copyGithubSlug', () => {
     const store = useEditorStore()
     store.listToc = [{ slug: 'uid-1', githubSlug: 'getting-started', lvl: 2 }]
 
-    const writeSpy = vi.spyOn(window.desktop.clipboard, 'writeText')
+    const writeSpy = vi.spyOn(testPlatform.clipboard, 'writeText')
 
     store.copyGithubSlug('uid-1')
 
@@ -213,7 +202,7 @@ describe('useEditorStore copyGithubSlug', () => {
     const store = useEditorStore()
     store.listToc = [{ slug: 'uid-1', githubSlug: 'getting-started', lvl: 2 }]
 
-    const writeSpy = vi.spyOn(window.desktop.clipboard, 'writeText')
+    const writeSpy = vi.spyOn(testPlatform.clipboard, 'writeText')
 
     store.copyGithubSlug('missing')
 
@@ -244,7 +233,7 @@ describe('useEditorStore EXPORT (title derivation from listToc)', () => {
       { lvl: 1, content: 'Top' }
     ]
 
-    const sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+    const sendSpy = vi.spyOn(testPlatform, 'sendChannel')
 
     store.EXPORT({ type: 'pdf', pageOptions: {} })
 
@@ -270,7 +259,7 @@ describe('useEditorStore EXPORT (title derivation from listToc)', () => {
       { lvl: 0, content: 'Shallower-but-skipped' }
     ]
 
-    const sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+    const sendSpy = vi.spyOn(testPlatform, 'sendChannel')
 
     store.EXPORT({ type: 'pdf', pageOptions: {} })
 
@@ -282,7 +271,7 @@ describe('useEditorStore EXPORT (title derivation from listToc)', () => {
     setCurrentFile(store)
     store.listToc = []
 
-    const sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+    const sendSpy = vi.spyOn(testPlatform, 'sendChannel')
 
     store.EXPORT({ type: 'pdf', pageOptions: {} })
 
@@ -295,7 +284,7 @@ describe('useEditorStore EXPORT (title derivation from listToc)', () => {
     store.currentFile = null
     store.listToc = [{ lvl: 1, content: 'Top' }]
 
-    const sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+    const sendSpy = vi.spyOn(testPlatform, 'sendChannel')
 
     store.EXPORT({ type: 'pdf', pageOptions: {} })
 

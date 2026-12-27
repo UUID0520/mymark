@@ -4,12 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 const mocks = vi.hoisted(() => ({
   ipc: new Map<string, (...args: unknown[]) => void>(),
   bus: new Map<string, (...args: unknown[]) => unknown>(),
-  send: vi.fn(),
   descriptions: vi.fn(async() => [{ id: 'format.strong', description: 'Bold' }]),
   commandDescription: vi.fn((id: string) => id)
 }))
 vi.mock('@/store/editor', () => ({ useEditorStore: () => ({ currentFile: null }) }))
-vi.mock('@/tauriBridge/logger', () => ({ default: { error: vi.fn() } }))
 vi.mock('@/util', () => ({ isMac: true }))
 vi.mock('@/commands/descriptions', () => ({ default: mocks.commandDescription }))
 vi.mock('@/bus', () => ({
@@ -30,18 +28,11 @@ beforeEach(() => {
   setActivePinia(createPinia())
   mocks.ipc.clear()
   mocks.bus.clear()
-  mocks.send.mockClear()
   mocks.commandDescription.mockImplementation((id) => id)
   mocks.descriptions.mockImplementation(async() => [{ id: 'format.strong', description: 'Bold' }])
-  Object.defineProperty(window, 'desktop', {
-    configurable: true,
-    value: {
-      ipcRenderer: {
-        on: (event: string, handler: (...args: unknown[]) => void) => mocks.ipc.set(event, handler),
-        send: mocks.send
-      }
-    }
-  })
+  window.__MT_TEST_PLATFORM__ = {
+    onEvent: (event, handler) => mocks.ipc.set(event, handler)
+  }
 })
 
 const getIpcHandler = (channel: string) => {
@@ -66,8 +57,7 @@ describe('command-center active keybindings', () => {
     )
     const store = useCommandCenterStore()
     const initialization = store.LISTEN_COMMAND_CENTER_BUS()
-    getIpcHandler('mt::keybindings-response')(undefined, { 'format.strong': 'Command+Shift+B' })
-    expect(mocks.send).toHaveBeenCalledWith('mt::request-keybindings')
+    getIpcHandler('mt::keybindings-changed')(undefined, { 'format.strong': 'Command+Shift+B' })
     finish([{ id: 'format.strong', description: 'Bold' }])
     await initialization
     expect(store.rootCommand.subcommands[0].shortcut).toEqual(['⇧', '⌘', 'B'])

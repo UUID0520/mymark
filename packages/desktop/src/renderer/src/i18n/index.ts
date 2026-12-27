@@ -105,7 +105,6 @@ if (hasIpcBridge()) {
   }
 
   onEvent('language-changed', applyRemoteLanguage)
-  onEvent('mt::current-language', applyRemoteLanguage)
 
   if (!bootInfo.language || !hasBootTranslations) {
     void invokeChannel('mt::get-current-language')

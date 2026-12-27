@@ -1,26 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-// `@/store/editor` transitively imports `@/config`, which reads
-// `window.path.sep` at module load (normally injected by the preload bridge).
-// It also reaches `window.desktop.clipboard` at runtime. Stub the surfaces
-// before the hoisted imports run.
-vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string; dirname: (p: string) => string }
-      desktop?: {
-        clipboard: { writeText: (s: string) => void }
-        ipcRenderer: { send: (...a: unknown[]) => void; on: (...a: unknown[]) => void }
-      }
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', dirname: (p: string) => p }
-  w.window.desktop ??= {
-    clipboard: { writeText: () => {} },
-    ipcRenderer: { send: () => {}, on: () => {} }
-  }
+const testPlatform = vi.hoisted(() => {
+  const platform = {
+    path: { sep: '/', dirname: (p: string) => p },
+    clipboard: { writeText: async() => true },
+    sendChannel: () => {},
+    onEvent: () => {}
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 
 // The notification service renders through Element Plus; stub it so we can
@@ -59,7 +48,7 @@ describe('useEditorStore SHOW_IMAGE_DELETION_URL', () => {
   it('copies the deletion URL to the clipboard when the confirm resolves', async() => {
     const store = useEditorStore()
     const url = 'https://imgur.example/delete/xyz789'
-    const writeSpy = vi.spyOn(window.desktop.clipboard, 'writeText')
+    const writeSpy = vi.spyOn(testPlatform.clipboard, 'writeText')
 
     store.SHOW_IMAGE_DELETION_URL(url)
 

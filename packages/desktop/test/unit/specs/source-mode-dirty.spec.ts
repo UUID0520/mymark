@@ -2,21 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string; dirname: (p: string) => string }
-      desktop?: {
-        clipboard: { writeText: (s: string) => void }
-        ipcRenderer: { send: (...a: unknown[]) => void; on: (...a: unknown[]) => void }
-      }
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', dirname: (p: string) => p }
-  w.window.desktop ??= {
-    clipboard: { writeText: () => {} },
-    ipcRenderer: { send: () => {}, on: () => {} }
-  }
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: { sep: '/', dirname: (p: string) => p },
+    clipboard: { writeText: async() => true },
+    sendChannel: () => {},
+    onEvent: () => {}
+  } satisfies TestPlatform)
 })
 
 vi.mock('@/services/notification', () => ({

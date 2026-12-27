@@ -4,7 +4,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { ProjectRoot, ProjectRootsSnapshot } from '@shared/types/project'
 
 vi.hoisted(() => {
-  Object.assign(window, { path: { sep: '/' } })
+  window.__MT_TEST_PLATFORM__ = {
+    path: { sep: '/' }
+  }
 })
 
 vi.mock('@/services/notification', () => ({ default: { notify: vi.fn() } }))
@@ -45,18 +47,14 @@ describe('multi-root renderer state (#2222)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     listeners.clear()
-    Object.assign(window, {
+    window.__MT_TEST_PLATFORM__ = {
       path: path.posix,
       fileUtils: { isSamePathSync: (a: string, b: string) => a === b },
-      desktop: {
-        ipcRenderer: {
-          send: vi.fn(),
-          invoke: vi.fn(),
-          on: (event: string, listener: (event: unknown, payload: unknown) => void) =>
-            listeners.set(event, listener)
-        }
-      }
-    })
+      sendChannel: vi.fn(),
+      invokeChannel: vi.fn(),
+      onEvent: (event: string, listener: (event: unknown, payload: unknown) => void) =>
+        listeners.set(event, listener)
+    }
   })
 
   it('preserves unchanged trees and cannot resurrect roots from an older snapshot', () => {

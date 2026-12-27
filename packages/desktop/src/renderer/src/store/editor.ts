@@ -506,17 +506,6 @@ export const useEditorStore = defineStore('editor', {
       })
     },
 
-    ASK_FOR_IMAGE_AUTO_PATH(src: string): Promise<string[]> {
-      if (!this.currentFile) return Promise.resolve([])
-      const { pathname } = this.currentFile
-      if (!pathname) return Promise.resolve([])
-      return invokeChannel('mt::ask-for-image-auto-path', {
-        pathname,
-        src,
-        currentFile: deepClone(this.currentFile)
-      })
-    },
-
     SEARCH(value: IFileState['searchMatches']): void {
       if (!this.currentFile) return
       this.currentFile.searchMatches = {
@@ -1473,10 +1462,6 @@ export const useEditorStore = defineStore('editor', {
           console.error(`LISTEN_FOR_FILE_CHANGE: Cannot find tab for path "${pathname}".`)
         }
       })
-    },
-
-    ASK_FOR_IMAGE_PATH(): Promise<string[]> {
-      return invokeChannel('mt::ask-for-image-path')
     },
 
     EDIT_ZOOM(zoomFactor: number): void {

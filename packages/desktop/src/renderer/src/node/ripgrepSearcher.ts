@@ -1,6 +1,4 @@
-// Preserve the cancellable FileSearcher/TextSearcher surface while delegating execution to the backend via IPC.
-
-import { isTauriRuntime, rgPath, ripgrepAPI, type EventSubscription } from '@/platform'
+import { isTauriRuntime, ripgrepAPI, type EventSubscription } from '@/platform'
 import { deepClone } from '../util'
 
 export type RipgrepMode = 'text' | 'files'
@@ -164,13 +162,6 @@ const startSearch = ({ mode, directories, pattern, options }: StartArgs): Cancel
 }
 
 class RipgrepDirectorySearcher {
-  rgPath: string
-
-  constructor() {
-    const marktext = window.marktext
-    this.rgPath = marktext?.paths?.ripgrepBinaryPath || rgPath || ''
-  }
-
   search(directories: string[], pattern: string, options: RipgrepSearchOptions): CancellableSearch {
     return startSearch({ mode: 'text', directories, pattern, options })
   }

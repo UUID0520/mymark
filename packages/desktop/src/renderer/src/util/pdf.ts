@@ -1,7 +1,7 @@
 import { escapeHTML, unescapeHTML } from '@muyajs/core'
 import academicTheme from '@/assets/themes/export/academic.theme.css?inline'
 import liberTheme from '@/assets/themes/export/liber.theme.css?inline'
-import { fileUtils, platformPath } from '@/platform'
+import { fileUtils, paths, platformPath } from '@/platform'
 import { deepClone } from '../util'
 import { sanitize, EXPORT_DOMPURIFY_CONFIG, TOC_DOMPURIFY_CONFIG } from '../util/dompurify'
 
@@ -61,7 +61,7 @@ export const getCssForOptions = async(options: PdfCssOptions): Promise<string> =
     } else if (theme === 'liber') {
       output += liberTheme
     } else {
-      const userDataPath = window.marktext?.paths?.userDataPath
+      const userDataPath = paths.userData
       if (userDataPath) {
         const themePath = platformPath.join(userDataPath, 'themes/export', theme)
         const isThemeFile = await fileUtils.isFile(themePath)

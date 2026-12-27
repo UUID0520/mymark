@@ -2,10 +2,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 vi.hoisted(() => {
-  Object.assign(window, {
-    desktop: { ipcRenderer: { send: vi.fn(), on: vi.fn(), invoke: vi.fn() } },
+  window.__MT_TEST_PLATFORM__ = {
+    sendChannel: vi.fn(),
+    onEvent: vi.fn(),
+    invokeChannel: vi.fn(),
     path: { sep: '/', dirname: (value: string) => value, basename: (value: string) => value }
-  })
+  }
 })
 vi.mock('@/services/notification', () => ({ default: { notify: vi.fn() } }))
 vi.mock('@/store/checkpoint', () => ({ scheduleWindowCheckpoint: vi.fn() }))

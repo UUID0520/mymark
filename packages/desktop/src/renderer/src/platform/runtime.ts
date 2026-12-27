@@ -3,11 +3,12 @@ import type { BootInfo } from '@shared/types/ipc'
 export const isTauriRuntime = (): boolean =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
+export const getTestPlatform = (): TestPlatform | undefined =>
+  !isTauriRuntime() && typeof window !== 'undefined' ? window.__MT_TEST_PLATFORM__ : undefined
+
 const inferPlatform = (): NodeJS.Platform => {
-  if (typeof window !== 'undefined') {
-    const desktopPlatform = window.desktop?.process?.platform
-    if (desktopPlatform) return desktopPlatform
-  }
+  const testPlatform = getTestPlatform()?.platform
+  if (testPlatform) return testPlatform
   if (typeof process !== 'undefined' && typeof process?.platform === 'string') {
     return process.platform
   }
@@ -27,7 +28,6 @@ const mergedEnv: Record<string, string> = {
   MARKTEXT_VERSION: typeof MARKTEXT_VERSION !== 'undefined' ? MARKTEXT_VERSION : '',
   MARKTEXT_VERSION_STRING:
     typeof MARKTEXT_VERSION_STRING !== 'undefined' ? MARKTEXT_VERSION_STRING : '',
-  ...(typeof window !== 'undefined' ? (window.desktop?.process?.env ?? {}) : {}),
   ...(rawBoot?.env ?? {})
 }
 
@@ -39,12 +39,8 @@ export const bootInfo: BootInfo = {
   paths: {
     resources: rawBoot?.paths?.resources ?? '',
     userData: rawBoot?.paths?.userData ?? '',
-    cwd: rawBoot?.paths?.cwd ?? '',
-    ripgrepBinary: rawBoot?.paths?.ripgrepBinary ?? ''
+    cwd: rawBoot?.paths?.cwd ?? ''
   },
-  isUpdatable: Boolean(
-    rawBoot?.isUpdatable ?? (typeof window !== 'undefined' ? window.desktop?.isUpdatable : false)
-  ),
   MARKDOWN_INCLUSIONS: rawBoot?.MARKDOWN_INCLUSIONS ?? [],
   urlQuery: rawBoot?.urlQuery,
   windowType: rawBoot?.windowType,
@@ -64,21 +60,7 @@ export const isWindows: boolean = platform === 'win32'
 export const isLinux: boolean = platform === 'linux'
 export const paths: BootInfo['paths'] = bootInfo.paths
 export const env: BootInfo['env'] = bootInfo.env
-export const isUpdatable: boolean = bootInfo.isUpdatable
 
-// Unit tests outside Tauri may stub `window.desktop` dynamically after import.
-export const getRuntimePlatform = (): NodeJS.Platform => {
-  if (isTauriRuntime()) return platform
-  if (typeof window !== 'undefined' && window.desktop?.process?.platform) {
-    return window.desktop.process.platform
-  }
-  return platform
-}
+export const getRuntimePlatform = (): NodeJS.Platform => getTestPlatform()?.platform ?? platform
 
-export const getNonTauriWindow = (): Window | null =>
-  !isTauriRuntime() && typeof window !== 'undefined' ? window : null
-
-export const hasIpcBridge = (): boolean =>
-  isTauriRuntime() ||
-  (typeof window !== 'undefined' &&
-    Boolean(window.__MT_TEST_PLATFORM__ || window.desktop?.ipcRenderer))
+export const hasIpcBridge = (): boolean => isTauriRuntime() || Boolean(getTestPlatform()?.onEvent)

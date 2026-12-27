@@ -41,7 +41,7 @@ describe('Muya production logging', () => {
       if (type === 'unhandledrejection') rejectionListener = listener
       addEventListener(type, listener, options)
     })
-    window.history.replaceState(null, '', '/?udp=/tmp/marktext-log-test&wid=1')
+    window.history.replaceState(null, '', '/?wid=1')
     const editorLog = muyaLogger('editor:')
 
     bootstrapRenderer()

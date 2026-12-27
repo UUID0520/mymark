@@ -33,8 +33,12 @@ beforeEach(() => {
   mocks.invoke.mockReset().mockResolvedValue({ status: 'canceled' })
   mocks.notify.mockReset()
   mocks.reveal.mockReset()
-  Object.defineProperty(window, 'path', { configurable: true, value: path.posix })
-  Object.defineProperty(window, 'desktop', { configurable: true, value: { ipcRenderer: { invoke: mocks.invoke } } })
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: path.posix
+  } satisfies TestPlatform)
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    invokeChannel: mocks.invoke
+  } satisfies TestPlatform)
   mocks.project = reactive({
     roots: [{ key: '/root', status: 'ready', tree: { ...folder('/root'), folders: [folder('/root/notes')] } }],
     renameCache: null, createCache: {}, movingSource: null, treeVersion: 0,

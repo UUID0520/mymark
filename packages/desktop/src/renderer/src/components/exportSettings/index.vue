@@ -90,6 +90,17 @@
               :step="4"
               :on-change="(value: unknown) => onSelectChange('imagePadding', value)"
             />
+            <range
+              v-if="imageFormat === 'jpeg'"
+              class="image-quality"
+              :description="t('exportSettings.image.quality')"
+              :value="imageQuality"
+              :min="1"
+              :max="100"
+              unit="%"
+              :step="1"
+              :on-change="(value: unknown) => onSelectChange('imageQuality', value)"
+            />
           </div>
 
           <div v-if="isPrintable">
@@ -389,6 +400,7 @@ const imageFormat = ref<'png' | 'jpeg'>('png')
 const imageWidth = ref(1000)
 const imageScale = ref(2)
 const imagePadding = ref(40)
+const imageQuality = ref(92)
 const imageFormatList = ref([
   { label: t('exportSettings.image.png'), value: 'png' },
   { label: t('exportSettings.image.jpeg'), value: 'jpeg' }
@@ -448,6 +460,7 @@ const persistableSettings: Record<string, Ref<unknown>> = {
   imageWidth,
   imageScale,
   imagePadding,
+  imageQuality,
   pageSize,
   pageSizeWidth,
   pageSizeHeight,
@@ -558,9 +571,9 @@ const handleClicked = () => {
     Object.assign(options, {
       imageWidth: imageWidth.value,
       imageScale: imageScale.value,
-      imagePadding: imagePadding.value,
-      imageQuality: 92
+      imagePadding: imagePadding.value
     })
+    if (imageFormat.value === 'jpeg') options.imageQuality = imageQuality.value
   } else if (isHtml.value) {
     Object.assign(options, {
       htmlTitle: htmlTitle.value,
@@ -615,6 +628,10 @@ const onSelectChange = (key: string, value: unknown) => {
   const setting = persistableSettings[key]
   if (!setting || typeof setting.value !== typeof value) return
   if (key === 'htmlFormat' && value !== 'styledHtml' && value !== 'html') return
+  if (
+    key === 'imageQuality' &&
+    (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 100)
+  ) return
   setting.value = value
 }
 

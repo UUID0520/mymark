@@ -4,6 +4,7 @@ import { parseInline } from '../inline/parser/lexer';
 import { SelectionType } from '../selection/types';
 import { escapeHTML, getUniqueId } from '../utils';
 import { getImageSrc, imageToMarkdown, isImageToken } from '../utils/image';
+import { prepareImagePaste } from './pasteImage';
 
 export interface IClipboardImage {
     version: 1;
@@ -32,7 +33,7 @@ export function imageClipboardData(clipboard: Clipboard): IClipboardImageCopy | 
     if (!selected || !selected.imageInfo.token.raw)
         return null;
     const { token } = selected.imageInfo;
-    const src = getImageSrc(token.attrs.src ?? '').src;
+    const src = getImageSrc(token.attrs.src ?? '', clipboard.muya.options.imageRoot?.()).src;
     if (!src)
         return null;
     const data: IClipboardImage = {
@@ -75,10 +76,10 @@ export function readClipboardImage(html: string, text: string): IClipboardImage 
     }
 }
 
-function withImageSource(markdown: string, src: string): string {
+function withImageSource(markdown: string, src: string, escapeLocal?: boolean): string {
     const token = imageToken(markdown)!;
     if (token.type === 'image')
-        return imageToMarkdown({ alt: token.alt + token.backlash.first, src, title: token.title });
+        return imageToMarkdown({ alt: token.alt + token.backlash.first, src, title: token.title }, escapeLocal);
     return `<img ${Object.entries({ ...token.attrs, src })
         .filter(([, value]) => value != null)
         .map(([key, value]) => `${key}="${escapeHTML(String(value))}"`)
@@ -96,6 +97,12 @@ export async function pasteClipboardImage(clipboard: Clipboard, image: IClipboar
     const revision = muya.editor.jsonState.revision;
     let markdown = image.markdown;
     if (image.documentId !== (muya.options.documentId?.() ?? '') && image.src.startsWith('file:')) {
+        const ready = prepareImagePaste(clipboard);
+        if (ready) {
+            const proceed = await ready;
+            if (!proceed)
+                return;
+        }
         let src = image.src;
         try {
             const persisted = await muya.options.clipboardImageAction?.(src);
@@ -106,7 +113,7 @@ export async function pasteClipboardImage(clipboard: Clipboard, image: IClipboar
         catch {
             // An absolute reference still works if copying/uploading the asset fails.
         }
-        markdown = withImageSource(markdown, src);
+        markdown = withImageSource(markdown, src, muya.options.escapeLocalImageUrls);
     }
     if (muya.isReadOnly || !muya.isBlockInDocument(target)
         || muya.editor.jsonState.revision !== revision

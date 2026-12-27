@@ -2296,21 +2296,27 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "mymark"
-version = "0.0.2-dev"
+version = "0.0.3-dev"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "chardetng",
  "chrono",
  "dirs 6.0.0",
  "encoding_rs",
  "globset",
+ "gtk",
  "hex",
  "image",
+ "javascriptcore-rs",
+ "libc",
  "log",
  "mime_guess",
  "notify",
  "objc2",
  "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
  "objc2-pdf-kit",
  "objc2-web-kit",
@@ -2333,6 +2339,7 @@ dependencies = [
  "url",
  "uuid",
  "walkdir",
+ "webkit2gtk",
  "webview2-com",
  "windows",
 ]

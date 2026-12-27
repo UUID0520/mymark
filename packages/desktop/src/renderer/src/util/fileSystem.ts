@@ -1,4 +1,5 @@
 import { fileUtils, isSamePathSync, platformPath, uploaderAPI } from '@/platform'
+import type { UploadPreferences, UploadRequest } from '@shared/types/images'
 
 export type FileCreateType = 'file' | 'directory'
 export type PasteType = 'cut' | 'copy'
@@ -97,16 +98,11 @@ export const moveImageToFolder = async(
   }
 }
 
-export interface UploadImagePreferences {
-  currentUploader: string
-  cliScript?: string
-}
-
 export const uploadImage = async(
   pathname: string,
   image: string | File,
-  preferences: UploadImagePreferences
-): Promise<unknown> => {
+  preferences: UploadPreferences
+): Promise<string> => {
   // Pass only a plain serializable object — the full Pinia $state is a Vue
   // Proxy which IPC serialization cannot clone directly.
   const ipcPrefs = {
@@ -119,7 +115,7 @@ export const uploadImage = async(
   }
   const file = image as File
   const arrayBuffer = await file.arrayBuffer()
-  const payload = {
+  const payload: UploadRequest = {
     pathname,
     image: {
       data: new Uint8Array(arrayBuffer),

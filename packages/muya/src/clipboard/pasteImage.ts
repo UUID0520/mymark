@@ -54,6 +54,17 @@ export async function persistImageSrc(clipboard: Clipboard, src: string): Promis
     return resolved === null ? null : resolved || src;
 }
 
+export function prepareImagePaste(clipboard: Clipboard): Promise<boolean> | undefined {
+    const { muya } = clipboard;
+    if (!muya.options.beforeImagePaste)
+        return;
+    const selection = JSON.stringify(muya.getSelectionState());
+    const revision = muya.editor.jsonState.revision;
+    const ready = muya.options.beforeImagePaste();
+    return ready?.then(proceed => proceed && !muya.isReadOnly && muya.editor.jsonState.revision === revision
+        && JSON.stringify(muya.getSelectionState()) === selection);
+}
+
 // Apply the host's imageAction preference to a file path or data URL.
 // Show a loading placeholder while the hook resolves; insert directly when no hook exists.
 export async function insertImageSrc(
@@ -71,6 +82,12 @@ export async function insertImageSrc(
         return;
     }
 
+    const ready = prepareImagePaste(clipboard);
+    if (ready) {
+        const proceed = await ready;
+        if (!proceed || !clipboard.muya.isBlockInDocument(anchorBlock))
+            return;
+    }
     const cursor = anchorBlock.getCursor();
     if (!cursor)
         return;
@@ -82,7 +99,8 @@ export async function insertImageSrc(
     if (clipboard.muya.isReadOnly || !clipboard.muya.isBlockInDocument(anchorBlock))
         return;
 
-    replacePlaceholder(anchorBlock, placeholderText, finalSrc === null ? originalText : imageToMarkdown({ src: finalSrc }));
+    const replacement = finalSrc === null ? originalText : imageToMarkdown({ src: finalSrc }, clipboard.muya.options.escapeLocalImageUrls);
+    replacePlaceholder(anchorBlock, placeholderText, replacement);
 }
 
 // Resolve a pasted image to an `src`: a clipboard FILE path (via the
@@ -187,6 +205,12 @@ export async function replaceImageAt(
         return;
     }
 
+    const ready = prepareImagePaste(clipboard);
+    if (ready) {
+        const proceed = await ready;
+        if (!proceed || !clipboard.muya.isBlockInDocument(block))
+            return;
+    }
     const originalText = block.text.slice(range.start, range.end);
     const id = `loading-${getUniqueId()}`;
     const placeholderText = spliceImageText(block, range, src, id);
@@ -195,6 +219,7 @@ export async function replaceImageAt(
     if (clipboard.muya.isReadOnly || !clipboard.muya.isBlockInDocument(block))
         return;
 
-    replacePlaceholder(block, placeholderText, finalSrc === null ? originalText : imageToMarkdown({ src: finalSrc }));
+    const replacement = finalSrc === null ? originalText : imageToMarkdown({ src: finalSrc }, clipboard.muya.options.escapeLocalImageUrls);
+    replacePlaceholder(block, placeholderText, replacement);
     reselectImageAt(clipboard, block, range.start);
 }

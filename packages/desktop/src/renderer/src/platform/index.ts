@@ -7,7 +7,6 @@ export {
   isLinux,
   paths,
   env,
-  isUpdatable,
   getRuntimePlatform,
   hasIpcBridge
 } from './runtime'
@@ -35,7 +34,7 @@ export { fileUtils } from './fs'
 export { clipboardAPI } from './clipboard'
 export { shellAPI } from './shell'
 export { dialogAPI } from './dialog'
-export { ripgrepAPI, rgPath } from './search'
+export { ripgrepAPI } from './search'
 export { windowControl, webFrame } from './window'
 export {
   commandExists,

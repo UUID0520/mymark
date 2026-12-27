@@ -4,6 +4,7 @@ import {
   assetUrlToFileUrl,
   fileUrlToAssetUrl,
   installAssetHook,
+  restoreHtmlFileUrls,
   rewriteHtmlAssetUrls
 } from '@/platform/assets'
 import { parseBinaryMimeResponse } from '@/platform/ipc'
@@ -133,6 +134,17 @@ describe('platform/assets', () => {
     const rewritten = rewriteHtmlAssetUrls(html)
     expect(rewritten).toContain('http://mtasset.localhost/file?path=C%3A%2Fnotes%2Fa%20b.png')
     expect(rewritten).toContain('https://example.com/x.png')
+  })
+
+  it('restores image URLs for saved HTML with their queries and fragments', () => {
+    const source = 'file:///C:/site%20%23/img%25.svg?mode=small&amp;v=2#mark'
+    const authored = `<img alt="Site view" data-src="${source}" src="${source}">`
+    const webview = rewriteHtmlAssetUrls(authored)
+    expect(webview).toMatch(/src="http:\/\/mtasset\.localhost\/file\?path=/)
+    expect(restoreHtmlFileUrls(webview)).toBe(authored)
+
+    const link = '<a href="http://mtasset.localhost/file?path=%2Ftmp%2Fimage.png">asset</a>'
+    expect(restoreHtmlFileUrls(link)).toBe(link)
   })
 
   it('does not patch HTMLImageElement when installAssetHook runs outside Tauri', () => {

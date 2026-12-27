@@ -2,8 +2,10 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EXPORT_DOMPURIFY_CONFIG } from '../../config';
+import { Muya } from '../../muya';
 import { sanitize } from '../../utils';
 import { resolveExportImageSrc } from '../../utils/fileUrl';
+import { getImageSrc, imageToMarkdown } from '../../utils/image';
 import { getSanitizeClipboardHtml } from '../../utils/marked';
 import { MarkdownToHtml } from '../markdownToHtml';
 import { renderToStaticHTML } from '../renderToStaticHTML';
@@ -73,6 +75,37 @@ describe('the export image hook is scoped to export sanitizing', () => {
 });
 
 describe('resolveExportImageSrc', () => {
+    it('uses the website root for preview and export without changing the document', async () => {
+        const markdown = '![logo](/static/产品%20图%231%25.png)\n\n![another](./local.png)\n';
+        const siteRoot = '/网站 #1%';
+        const path = '/网站 %231%25/static/产品%20图%231%25.png';
+        expect(getImageSrc('/static/产品%20图%231%25.png', siteRoot).src).toBe(`file://${path}`);
+        const host = document.body.appendChild(document.createElement('div'));
+        const editor = new Muya(host, { imageRoot: () => siteRoot, markdown });
+        editor.init();
+        try {
+            const html = await new MarkdownToHtml(markdown, editor).renderHtml();
+            const exported = new DOMParser().parseFromString(html, 'text/html').querySelector('img')!.src;
+            expect(decodeURIComponent(new URL(exported).pathname)).toBe('/网站 #1%/static/产品 图#1%.png');
+            expect(html).toContain('src="file:///docs/local.png"');
+            expect(editor.getMarkdown()).toBe(markdown);
+        }
+        finally {
+            editor.destroy();
+        }
+    });
+
+    it('keeps readable local paths as valid destinations when optional escaping is off', () => {
+        const src = './img/产品 图%23%25(1).png';
+        expect(imageToMarkdown({ src }, false)).toBe('![](<./img/产品 图%23%25(1).png>)');
+        expect(imageToMarkdown({ src }, true)).toBe('![](./img/产品%20图%23%25%281%29.png)');
+    });
+
+    it('keeps encoded dot segments and separators inside the configured root', () => {
+        expect(resolveExportImageSrc('/%2e%2e%2fstatic/logo.png?v=a%2fb', '/website')).toBe(
+            'file:///website/static/logo.png?v=a%2fb',
+        );
+    });
     it.each([
         ['/tmp/b.png', 'file:///tmp/b.png'],
         ['/tmp/b.png?v=2', 'file:///tmp/b.png?v=2'],

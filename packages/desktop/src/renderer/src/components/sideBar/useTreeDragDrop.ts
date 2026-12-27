@@ -3,6 +3,7 @@ import { useProjectStore } from '@/store/project'
 import { invokeChannel, platformPath } from '@/platform'
 import notice from '@/services/notification'
 import { t } from '@/i18n'
+import { fileLinkDropTarget, insertFileLinks } from '@/services/fileLinkDrop'
 
 const ROW_SELECTOR = '[data-tree-path]'
 const DRAG_TYPE = 'application/x-marktext-tree-item'
@@ -100,7 +101,7 @@ export const useTreeDragDrop = (
     finishDrag()
     source = row
     event.dataTransfer.setData(DRAG_TYPE, row.pathname)
-    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.effectAllowed = 'linkMove'
     row.element.classList.add('tree-drag-source')
     event.stopPropagation()
   }
@@ -153,16 +154,20 @@ export const useTreeDragDrop = (
     }
   }
 
-  // Internal drags must never reach the global import handler or the editor's text/image handlers.
   const guardOutsideTree = (event: DragEvent): void => {
     if (!source || (event.target instanceof Node && container.value?.contains(event.target))) return
+    const editorTarget = fileLinkDropTarget(event.target)
     event.preventDefault()
     event.stopPropagation()
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'none'
+    if (event.dataTransfer) event.dataTransfer.dropEffect = editorTarget ? 'link' : 'none'
     clearTarget()
     cancelAnimationFrame(scrollFrame)
     scrollFrame = 0
-    if (event.type === 'drop') finishDrag()
+    if (event.type === 'drop') {
+      const { pathname } = source
+      finishDrag()
+      if (editorTarget) insertFileLinks(editorTarget, [pathname], event.clientX, event.clientY)
+    }
   }
 
   const leave = (event: DragEvent): void => {

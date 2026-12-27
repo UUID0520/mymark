@@ -4,7 +4,6 @@ import { useKeybindingsStore } from '@/store/keybindings'
 
 const { notify } = vi.hoisted(() => ({ notify: vi.fn() }))
 vi.mock('@/services/notification', () => ({ default: { notify } }))
-vi.mock('@/tauriBridge/logger', () => ({ default: { error: vi.fn() } }))
 vi.mock('common/localShortcut', () => ({ setKeyboardLayout: vi.fn() }))
 vi.mock('@/util', () => ({ isMac: true }))
 vi.mock('@/i18n', async() => {
@@ -25,7 +24,9 @@ const boot = async() => {
     if (channel === 'mt::keybinding-save-user-keybindings') return save(bindings)
     throw new Error(channel)
   })
-  vi.stubGlobal('desktop', { ipcRenderer: { invoke } })
+  vi.stubGlobal('__MT_TEST_PLATFORM__', {
+    invokeChannel: invoke
+  })
   const store = useKeybindingsStore()
   await Promise.all([store.ensureLoaded(), store.ensureLoaded()])
   return { store, save, invoke }

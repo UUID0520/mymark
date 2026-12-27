@@ -2,16 +2,9 @@ import { invoke } from '@tauri-apps/api/core'
 import type { ClipboardImageWriteOptions, PlantumlFetchResult } from '@shared/types/ipc'
 import { assetUrlToFileUrl } from './assets'
 import { invokeChannel, parseBinaryMimeResponse } from './ipc'
-import { getNonTauriWindow, isTauriRuntime } from './runtime'
+import { getTestPlatform, isTauriRuntime } from './runtime'
 
-const getTestClipboard = (): Partial<DesktopClipboardAPI> | undefined => {
-  const testWin = getNonTauriWindow()
-  if (!testWin) return undefined
-  const bridge = testWin.__MT_TEST_PLATFORM__?.clipboard as
-    | Partial<DesktopClipboardAPI>
-    | undefined
-  return bridge ?? testWin.desktop?.clipboard
-}
+const getTestClipboard = () => getTestPlatform()?.clipboard
 
 export const clipboardAPI: DesktopClipboardAPI = {
   writeText: (text: string) => {

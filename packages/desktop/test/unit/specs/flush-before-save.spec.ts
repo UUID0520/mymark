@@ -1,30 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-// `@/store/editor` reads `window.path` at module load and `window.desktop`
-// at runtime; stub those surfaces before the hoisted imports run.
-vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string; dirname: (p: string) => string }
-      fileUtils?: { isSamePathSync: (left: string, right: string) => boolean }
-      desktop?: {
-        clipboard: { writeText: (s: string) => void }
-        ipcRenderer: {
-          send: (...a: unknown[]) => void
-          on: (...a: unknown[]) => void
-          invoke: (...a: unknown[]) => Promise<unknown>
-        }
-      }
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', dirname: (p: string) => p }
-  w.window.fileUtils ??= { isSamePathSync: (left, right) => left === right }
-  w.window.desktop ??= {
-    clipboard: { writeText: () => {} },
-    ipcRenderer: { send: () => {}, on: () => {}, invoke: async() => undefined }
-  }
+const testPlatform = vi.hoisted(() => {
+  const platform = {
+    path: { sep: '/', dirname: (p: string) => p },
+    fileUtils: { isSamePathSync: (left, right) => left === right },
+    clipboard: { writeText: async() => true },
+    sendChannel: () => {},
+    onEvent: () => {},
+    invokeChannel: async() => undefined
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 
 vi.mock('@/services/notification', () => ({
@@ -135,11 +122,11 @@ describe('editor store — flush pending edits before saving (#3803)', () => {
   it('does not fall back to the retired save protocol before a session is ready', () => {
     const store = useEditorStore()
     seedCurrentFile(store)
-    vi.spyOn(window.desktop.ipcRenderer, 'send')
+    vi.spyOn(testPlatform, 'sendChannel')
     store.FILE_SAVE()
     store.FILE_SAVE_AS()
     store.ASK_FOR_SAVE_ALL(true)
-    expect(window.desktop.ipcRenderer.send).not.toHaveBeenCalled()
+    expect(testPlatform.sendChannel).not.toHaveBeenCalled()
   })
 
   it.each(['MOVE_FILE_TO', 'RESPONSE_FOR_RENAME'] as const)('%s saves untitled content through the session', (action) => {

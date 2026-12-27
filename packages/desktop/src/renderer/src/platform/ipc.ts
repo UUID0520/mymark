@@ -8,7 +8,7 @@ import type {
 } from '@shared/types/ipc'
 import type { MenuTemplate } from '@shared/types/menu'
 import { assetUrlToFileUrl } from './assets'
-import { getNonTauriWindow, isTauriRuntime } from './runtime'
+import { getTestPlatform, isTauriRuntime } from './runtime'
 
 export type EventSubscription = (() => void) & { ready: Promise<void> }
 
@@ -25,12 +25,6 @@ const MULTI_ARG_CHANNELS = new Set<string>([
 
 const channelListeners = new Map<string, Set<IpcListener>>()
 const tauriUnlistens = new Map<string, Promise<UnlistenFn>>()
-
-let keybindingsSavedHook: (() => void) | null = null
-
-export const onKeybindingsSaved = (hook: (() => void) | null): void => {
-  keybindingsSavedHook = hook
-}
 
 const serializeIpcValue = (value: unknown): unknown => {
   if (value instanceof Uint8Array) {
@@ -107,22 +101,8 @@ const deserializeInvokeResult = (channel: string, args: unknown[], result: unkno
 }
 
 const unpackEventArgs = (channel: string, payload: unknown): unknown[] => {
-  if (payload && typeof payload === 'object' && !Array.isArray(payload) && '__mtArgs' in payload) {
-    const marked = (payload as { __mtArgs?: unknown }).__mtArgs
-    if (Array.isArray(marked)) return marked
-  }
-
-  if (MULTI_ARG_CHANNELS.has(channel)) {
-    if (Array.isArray(payload)) return payload
-    if (payload && typeof payload === 'object' && 'args' in payload) {
-      const wrapped = (payload as { args?: unknown }).args
-      if (Array.isArray(wrapped)) return wrapped
-    }
-    if (payload === null || payload === undefined) return []
-    return [payload]
-  }
-
   if (payload === null || payload === undefined) return []
+  if (MULTI_ARG_CHANNELS.has(channel) && Array.isArray(payload)) return payload
   return [payload]
 }
 
@@ -194,21 +174,10 @@ export function onEvent<K extends keyof IpcMainEventChannels>(
 export function onEvent(channel: string, listener: IpcListener): EventSubscription
 export function onEvent(channel: string, listener: IpcListener): EventSubscription {
   if (!isTauriRuntime()) {
-    const testWin = getNonTauriWindow()
-    const testBridge = testWin?.__MT_TEST_PLATFORM__?.onEvent as
-      | ((ch: string, fn: IpcListener) => (() => void) | EventSubscription)
-      | undefined
-    if (testBridge) {
-      const res = testBridge(channel, listener)
-      return typeof res === 'function' && 'ready' in res ? res : toSubscription(res)
-    }
-    const legacyOn = testWin?.desktop?.ipcRenderer?.on as
-      | ((ch: string, fn: IpcListener) => () => void)
-      | undefined
-    if (legacyOn) {
-      return toSubscription(legacyOn(channel, listener))
-    }
-    return toSubscription(() => {})
+    const sub = getTestPlatform()?.onEvent?.(channel, listener)
+    return typeof sub === 'function' && 'ready' in sub
+      ? (sub as EventSubscription)
+      : toSubscription(sub)
   }
 
   let listeners = channelListeners.get(channel)
@@ -239,15 +208,7 @@ export function onceEvent(channel: string, listener: IpcListener): EventSubscrip
 export const removeAllListeners = (channel: keyof IpcMainEventChannels | string): void => {
   const key = channel as string
   if (!isTauriRuntime()) {
-    const testWin = getNonTauriWindow()
-    const testRemove = testWin?.__MT_TEST_PLATFORM__?.removeAllListeners as
-      | ((ch: string) => void)
-      | undefined
-    if (testRemove) {
-      testRemove(key)
-      return
-    }
-    testWin?.desktop?.ipcRenderer?.removeAllListeners?.(key)
+    getTestPlatform()?.removeAllListeners?.(key)
     return
   }
 
@@ -264,32 +225,16 @@ export const invokeChannel = <K extends keyof IpcInvokeChannels>(
   ...args: IpcInvokeChannels[K]['args']
 ): Promise<IpcInvokeChannels[K]['ret']> => {
   if (!isTauriRuntime()) {
-    const testWin = getNonTauriWindow()
-    const testInvoke = testWin?.__MT_TEST_PLATFORM__?.invokeChannel as
-      | ((ch: string, ...a: unknown[]) => Promise<unknown>)
-      | undefined
-    if (testInvoke) {
-      return Promise.resolve(testInvoke(channel, ...args)) as Promise<IpcInvokeChannels[K]['ret']>
-    }
-    const legacyInvoke = testWin?.desktop?.ipcRenderer?.invoke
-    if (legacyInvoke) {
-      const res = legacyInvoke(channel, ...args)
-      return res && typeof (res as Promise<unknown>).then === 'function'
-        ? res
-        : Promise.resolve(res)
-    }
-    return Promise.resolve(undefined as unknown as IpcInvokeChannels[K]['ret'])
+    return Promise.resolve(
+      getTestPlatform()?.invokeChannel?.(channel, ...args) as IpcInvokeChannels[K]['ret']
+    )
   }
 
   const rawArgs = args as unknown[]
   const serialized = serializeInvokeArgs(channel, rawArgs)
-  return invoke<unknown>('mt_invoke', { channel, args: serialized }).then((rawResult) => {
-    const result = deserializeInvokeResult(channel, rawArgs, rawResult) as IpcInvokeChannels[K]['ret']
-    if (channel === 'mt::keybinding-save-user-keybindings' && result === true) {
-      keybindingsSavedHook?.()
-    }
-    return result
-  })
+  return invoke<unknown>('mt_invoke', { channel, args: serialized }).then(
+    (result) => deserializeInvokeResult(channel, rawArgs, result) as IpcInvokeChannels[K]['ret']
+  )
 }
 
 export const sendChannel = <K extends keyof IpcSendChannels>(
@@ -297,15 +242,7 @@ export const sendChannel = <K extends keyof IpcSendChannels>(
   ...args: IpcSendChannels[K]
 ): void => {
   if (!isTauriRuntime()) {
-    const testWin = getNonTauriWindow()
-    const testSend = testWin?.__MT_TEST_PLATFORM__?.sendChannel as
-      | ((ch: string, ...a: unknown[]) => void)
-      | undefined
-    if (testSend) {
-      testSend(channel, ...args)
-      return
-    }
-    testWin?.desktop?.ipcRenderer?.send?.(channel, ...args)
+    getTestPlatform()?.sendChannel?.(channel, ...args)
     return
   }
 
@@ -315,11 +252,7 @@ export const sendChannel = <K extends keyof IpcSendChannels>(
 
 export const executeCommand = async(commandId: string): Promise<void> => {
   if (!isTauriRuntime()) {
-    const testWin = getNonTauriWindow()
-    const testExec = testWin?.__MT_TEST_PLATFORM__?.executeCommand as
-      | ((id: string) => Promise<void>)
-      | undefined
-    if (testExec) await testExec(commandId)
+    await getTestPlatform()?.executeCommand?.(commandId)
     return
   }
   await invoke<void>('mt_execute_command', { commandId })
@@ -327,15 +260,8 @@ export const executeCommand = async(commandId: string): Promise<void> => {
 
 export const getApplicationMenuTemplate = async(): Promise<MenuTemplate> => {
   if (!isTauriRuntime()) {
-    const testWin = getNonTauriWindow()
-    const testGet = testWin?.__MT_TEST_PLATFORM__?.getApplicationMenuTemplate as
-      | (() => Promise<MenuTemplate> | MenuTemplate)
-      | undefined
-    if (testGet) {
-      const res = await testGet()
-      return Array.isArray(res) ? res : []
-    }
-    return []
+    const res = await getTestPlatform()?.getApplicationMenuTemplate?.()
+    return Array.isArray(res) ? res : []
   }
   const res = await invoke<MenuTemplate>('mt_get_application_menu_template')
   return Array.isArray(res) ? res : []
@@ -345,15 +271,8 @@ export const getEditorContextMenuTemplate = async(
   params: Record<string, unknown>
 ): Promise<MenuTemplate> => {
   if (!isTauriRuntime()) {
-    const testWin = getNonTauriWindow()
-    const testGet = testWin?.__MT_TEST_PLATFORM__?.getEditorContextMenuTemplate as
-      | ((p: Record<string, unknown>) => Promise<MenuTemplate> | MenuTemplate)
-      | undefined
-    if (testGet) {
-      const res = await testGet(params)
-      return Array.isArray(res) ? res : []
-    }
-    return []
+    const res = await getTestPlatform()?.getEditorContextMenuTemplate?.(params)
+    return Array.isArray(res) ? res : []
   }
   const res = await invoke<MenuTemplate>('mt_get_editor_context_menu_template', { params })
   return Array.isArray(res) ? res : []
@@ -361,11 +280,7 @@ export const getEditorContextMenuTemplate = async(
 
 export const popupContextMenu = async(params: Record<string, unknown>): Promise<void> => {
   if (!isTauriRuntime()) {
-    const testWin = getNonTauriWindow()
-    const testPopup = testWin?.__MT_TEST_PLATFORM__?.popupContextMenu as
-      | ((p: Record<string, unknown>) => Promise<void>)
-      | undefined
-    if (testPopup) await testPopup(params)
+    await getTestPlatform()?.popupContextMenu?.(params)
     return
   }
   await invoke<void>('mt_context_menu_popup', { params })

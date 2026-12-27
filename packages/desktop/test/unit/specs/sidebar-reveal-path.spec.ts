@@ -1,43 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      marktext?: { env?: { windowId?: number } }
-      path?: {
-        sep: string
-        normalize: (p: string) => string
-        basename: (p: string) => string
-        dirname: (p: string) => string
-        isAbsolute: (p: string) => boolean
-        relative: (from: string, to: string) => string
-      }
-      fileUtils?: {
-        hasMarkdownExtension: (n: string) => boolean
-        pathExists: (p: string) => Promise<boolean>
-        isSamePathSync: (a: string, b: string) => boolean
-      }
-      desktop?: { ipcRenderer: { send: (...a: unknown[]) => void; on: (...a: unknown[]) => void } }
-    }
-  }
+const testPlatform = vi.hoisted(() => {
   const dirname = (p: string): string => p.split('/').slice(0, -1).join('/') || '/'
-  w.window ??= {}
-  w.window.marktext ??= { env: { windowId: 1 } }
-  w.window.path ??= {
-    sep: '/',
-    normalize: (p) => p,
-    basename: (p) => p.split('/').pop() ?? p,
-    dirname,
-    isAbsolute: (p) => p.startsWith('/'),
-    relative: (from, to) => to.slice(from.length + 1)
-  }
-  w.window.fileUtils ??= {
-    hasMarkdownExtension: (n) => n.endsWith('.md'),
-    pathExists: () => Promise.resolve(false),
-    isSamePathSync: (a, b) => a === b
-  }
-  w.window.desktop ??= { ipcRenderer: { send: () => {}, on: () => {} } }
+  window.marktext ??= { env: { windowId: 1 } }
+  const platform = {
+    path: {
+      sep: '/',
+      normalize: (p) => p,
+      basename: (p) => p.split('/').pop() ?? p,
+      dirname,
+      isAbsolute: (p) => p.startsWith('/'),
+      relative: (from, to) => to.slice(from.length + 1)
+    },
+    fileUtils: {
+      hasMarkdownExtension: (n) => n.endsWith('.md'),
+      pathExists: () => Promise.resolve(false),
+      isSamePathSync: (a, b) => a === b
+    },
+    sendChannel: () => {},
+    onEvent: () => {}
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 
 vi.mock('@/services/notification', () => ({
@@ -101,14 +86,14 @@ describe('findTreeNode path identity', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it.each(['/PROJECT', '/project/A', '/project/a/b/DEEP.md'])('matches %s on a case-insensitive filesystem', pathname => {
-    vi.spyOn(window.fileUtils, 'isSamePathSync').mockImplementation((a, b) => a.toLowerCase() === b.toLowerCase())
+    vi.spyOn(testPlatform.fileUtils, 'isSamePathSync').mockImplementation((a, b) => a.toLowerCase() === b.toLowerCase())
     const tree = createTree()
     const node = findTreeNode(tree, pathname)
     expect(node?.pathname).toBe(pathname.toLowerCase())
   })
 
   it('keeps differently cased paths distinct on a case-sensitive filesystem', () => {
-    vi.spyOn(window.fileUtils, 'isSamePathSync').mockImplementation((a, b) => a === b)
+    vi.spyOn(testPlatform.fileUtils, 'isSamePathSync').mockImplementation((a, b) => a === b)
     const tree = createTree()
     tree.files.push(file('/project/ROOT.md'))
     expect(findTreeNode(tree, '/project/root.md')).toBe(tree.files[0])
@@ -117,7 +102,7 @@ describe('findTreeNode path identity', () => {
   })
 
   it('finds a differently cased file before revealing its ancestors', () => {
-    vi.spyOn(window.fileUtils, 'isSamePathSync').mockImplementation((a, b) => a.toLowerCase() === b.toLowerCase())
+    vi.spyOn(testPlatform.fileUtils, 'isSamePathSync').mockImplementation((a, b) => a.toLowerCase() === b.toLowerCase())
     setActivePinia(createPinia())
     const store = useProjectStore()
     const tree = createTree()

@@ -461,7 +461,7 @@ class Format extends Content {
         const oldText = this.text;
         let imageText = '';
         if (type === 'image') {
-            imageText = imageToMarkdown({ alt, src, title });
+            imageText = imageToMarkdown({ alt, src, title }, this.muya.options.escapeLocalImageUrls);
         }
         else if (type === 'html_tag') {
             const { attrs } = token;

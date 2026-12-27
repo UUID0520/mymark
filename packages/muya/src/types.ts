@@ -83,6 +83,10 @@ export interface IMuyaOptions {
     clipboardWriteText?: (text: string) => Promise<boolean>;
     /** Stable document identity, including unsaved tabs, for preserving copied image references. */
     documentId?: () => string;
+    /** Local website root for site-relative image URLs in the current or exported document. */
+    imageRoot?: (markdown?: string) => string | undefined;
+    /** Wrap a local image destination with spaces in angle brackets when disabled. */
+    escapeLocalImageUrls?: boolean;
     /** Called after the copy event commits its text/HTML fallback to the OS clipboard. */
     clipboardWriteImage?: (data: IClipboardImageCopy) => Promise<boolean>;
     /** Persist a different document's absolute image URL, or return null to cancel the paste. */
@@ -114,6 +118,8 @@ export interface IMuyaOptions {
      * to abort. Image persistence still uses imageAction after the check.
      */
     beforeImageDrop?: () => Promise<boolean> | undefined;
+    /** Like beforeImageDrop, but runs before paste replaces the selection or inserts a placeholder. */
+    beforeImagePaste?: () => Promise<boolean> | undefined;
     /**
      * Resolve a dropped `File` to a local filesystem path.
      *

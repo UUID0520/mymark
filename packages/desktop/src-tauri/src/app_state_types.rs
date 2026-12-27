@@ -370,9 +370,11 @@ pub enum ManagedSaveResult {
     #[serde(rename_all = "camelCase")]
     Saved {
         document: DocumentSnapshot,
+        previous_markdown: Option<String>,
         saved_markdown: String,
         saved_format: SaveFormatState,
         metadata_revision: u64,
+        content_revision: i64,
     },
     Canceled,
     Failed,

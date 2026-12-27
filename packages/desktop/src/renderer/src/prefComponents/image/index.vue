@@ -17,9 +17,21 @@
           :options="imageActions"
           :on-change="selectInsertAction"
         />
+        <Bool
+          id="setting-imageRelativePathDotPrefix"
+          :description="preferenceLabel('imageRelativePathDotPrefix')"
+          :bool="imageRelativePathDotPrefix"
+          :on-change="(value) => setImagePathPreference('imageRelativePathDotPrefix', value)"
+        />
+        <Bool
+          id="setting-imageEscapeUrls"
+          :description="preferenceLabel('imageEscapeUrls')"
+          :bool="imageEscapeUrls"
+          :on-change="(value) => setImagePathPreference('imageEscapeUrls', value)"
+        />
         <Separator />
         <FolderSetting v-if="showFolderSettings" />
-        <Uploader v-if="showUploader" />
+        <Uploader />
       </template>
     </compound>
   </div>
@@ -37,6 +49,7 @@ import { useI18n } from 'vue-i18n'
 import { usePreferencesStore } from '@/store/preferences'
 import Separator from '../common/separator/index.vue'
 import Uploader from './components/uploader/index.vue'
+import Bool from '../common/bool/index.vue'
 import CurSelect from '../common/select/index.vue'
 import FolderSetting from './components/folderSetting/index.vue'
 import { getImageActions } from './config'
@@ -51,11 +64,14 @@ const searchSection = computed(() => typeof route.query.setting === 'string'
 
 const preferenceStore = usePreferencesStore()
 
-const { imageInsertAction } = storeToRefs(preferenceStore)
+const { imageInsertAction, imageRelativePathDotPrefix, imageEscapeUrls } = storeToRefs(preferenceStore)
 
 const imageActions = computed(() => getImageActions())
 const showFolderSettings = computed(() => imageInsertAction.value === 'folder' || imageInsertAction.value === 'path' || searchSection.value === 'imageFolder')
-const showUploader = computed(() => imageInsertAction.value === 'upload' || searchSection.value === 'imageUploader')
+
+const setImagePathPreference = (type: 'imageRelativePathDotPrefix' | 'imageEscapeUrls', value: boolean): void => {
+  preferenceStore.SET_SINGLE_PREFERENCE({ type, value })
+}
 
 const selectInsertAction = async (value: unknown): Promise<void> => {
   preferenceStore.SET_SINGLE_PREFERENCE({ type: 'imageInsertAction', value })

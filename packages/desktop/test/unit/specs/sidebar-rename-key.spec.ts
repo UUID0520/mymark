@@ -14,16 +14,15 @@ const base = {
 }
 
 describe('sidebar rename keyboard rules', () => {
-  it('accepts F2 and Enter only', () => {
+  it('uses F2 for rename and reserves Enter for opening the selection', () => {
     expect(isRenameShortcut('F2')).toBe(true)
-    expect(isRenameShortcut('Enter')).toBe(true)
+    expect(isRenameShortcut('Enter')).toBe(false)
     expect(isRenameShortcut('Delete')).toBe(false)
     expect(isRenameShortcut('f2')).toBe(false)
   })
 
   it('renames a selected file or folder, but never the project root', () => {
     expect(shouldRenameSelection(base)).toBe(true)
-    expect(shouldRenameSelection({ ...base, key: 'Enter' })).toBe(true)
     expect(shouldRenameSelection({ ...base, selection: folder })).toBe(true)
     expect(
       shouldRenameSelection({ ...base, selection: { pathname: '/docs', isDirectory: true } })

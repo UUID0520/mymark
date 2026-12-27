@@ -18,11 +18,13 @@ const COMMAND_KEY_MAP: Record<string, string> = {
 
   'file.save': 'commands.file.save',
   'file.save-as': 'commands.file.saveAs',
+  'file.save-copy': 'menu.file.saveCopy',
   'file.export-file': 'commands.file.exportFile',
   'file.export-file.pdf': 'commands.file.exportFilePdf',
 
   'file.move-file': 'commands.file.moveFile',
   'file.rename-file': 'commands.file.renameFile',
+  'file.undo-file-operation': 'menu.file.undoFileOperation',
   'file.toggle-auto-save': 'commands.file.toggleAutoSave',
 
   'file.change-encoding': 'commands.file.changeEncoding',
@@ -35,6 +37,7 @@ const COMMAND_KEY_MAP: Record<string, string> = {
 
   'file.close': 'commands.file.closeTab',
   'file.close-tab': 'commands.file.closeTab',
+  'file.reopen-closed-document': 'menu.file.reopenClosedDocument',
   'file.close-window': 'commands.file.closeWindow',
   'file.quit': 'commands.file.quit',
 
@@ -62,6 +65,14 @@ const COMMAND_KEY_MAP: Record<string, string> = {
   'edit.find-in-folder': 'commands.edit.findInFolder',
 
   'edit.screenshot': 'commands.edit.screenshot',
+  'edit.images.copy-local': 'images.copyLocal',
+  'edit.images.move-local': 'images.moveLocal',
+  'edit.images.archive': 'images.archive',
+  'edit.images.download-remote': 'images.downloadRemote',
+  'edit.images.upload-local': 'images.uploadLocal',
+  'edit.images.move-selected': 'images.moveSelected',
+  'edit.images.upload-selected': 'images.uploadSelected',
+  'edit.images.trash-selected': 'images.trashSelected',
 
   'paragraph.heading-1': 'commands.paragraph.heading1',
   'paragraph.heading-2': 'commands.paragraph.heading2',
@@ -109,6 +120,7 @@ const COMMAND_KEY_MAP: Record<string, string> = {
   'format.clear-format': 'commands.format.clearFormat',
 
   'window.minimize': 'commands.window.minimize',
+  'window.cycle': 'menu.window.cycle',
   'window.close': 'commands.window.close',
   'window.toggle-always-on-top': 'commands.window.toggleAlwaysOnTop',
   'window.toggle-full-screen': 'commands.window.toggleFullScreen',

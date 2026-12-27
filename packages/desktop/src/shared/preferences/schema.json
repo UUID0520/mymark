@@ -60,6 +60,16 @@
     },
     "default": []
   },
+  "treeShowHidden": {
+    "description": "General--Show hidden files and folders in the sidebar file tree.",
+    "type": "boolean",
+    "default": true
+  },
+  "treeShowNonMarkdown": {
+    "description": "General--Include non-Markdown files in the sidebar file tree.",
+    "type": "boolean",
+    "default": false
+  },
   "fileSortBy": {
     "description": "General--Sort files in opened folder by created time, modified time and title.",
     "enum": ["modified", "created", "title"],
@@ -482,7 +492,7 @@
   },
   "imageRelativeDirectoryName": {
     "description": "Image--The relative image folder name.",
-    "type": "string",
+    "enum": ["assets", "filename-assets"],
     "default": "assets"
   },
   "sourceCodeModeEnabled": {

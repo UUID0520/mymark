@@ -2,69 +2,18 @@ import { expect, test } from '@playwright/test'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import {
   type TauriAppHandle,
+  chooseWindowsTaskDialog,
   confirmWindowsSaveDialog,
   createValidPngBuffer,
   launchTauriApp,
   mtExecuteCommand,
   mtInvoke,
   removeDirWithRetry,
-  runPowerShellEncoded
+  waitForNewPage
 } from './tauriHelpers'
-
-async function chooseImageAction(
-  pid: number,
-  name: 'Move image folder' | 'Keep images in place' | 'Cancel'
-) {
-  await runPowerShellEncoded(
-    `
-    $ProgressPreference = 'SilentlyContinue'
-    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-    Add-Type -Namespace MyMark -Name Dialog -MemberDefinition @"
-    public delegate bool Visitor(System.IntPtr hwnd, System.IntPtr data);
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    public static extern bool EnumThreadWindows(int threadId, Visitor visitor, System.IntPtr param);
-    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    public static extern int GetClassName(System.IntPtr hwnd, System.Text.StringBuilder name, int maxCount);
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    public static extern bool PostMessage(System.IntPtr hwnd, int message, System.IntPtr wParam, System.IntPtr lParam);
-"@
-    $deadline = [DateTime]::UtcNow.AddSeconds(13)
-    $visit = [MyMark.Dialog+Visitor]{
-      param($handle, $data)
-      $class = New-Object System.Text.StringBuilder 120
-      [void][MyMark.Dialog]::GetClassName($handle, $class, 120)
-      if ($class.ToString() -eq '#32770') {
-        $script:dialog = $handle
-      }
-      return $true
-    }
-    while ([DateTime]::UtcNow -lt $deadline) {
-      $script:dialog = [IntPtr]::Zero
-      foreach ($thread in (Get-Process -Id ${pid}).Threads) {
-        [void][MyMark.Dialog]::EnumThreadWindows($thread.Id, $visit, [IntPtr]::Zero)
-      }
-      if ($script:dialog -ne [IntPtr]::Zero) {
-        $dlg = [System.Windows.Automation.AutomationElement]::FromHandle($script:dialog)
-        $label = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, '${name}')
-        $control = $dlg.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $label)
-        if ($null -ne $control) {
-          $id = [int]($control.Current.AutomationId -replace '^CommandButton_', '')
-          if ($id -gt 0) {
-            [void][MyMark.Dialog]::PostMessage($script:dialog, 0x0466, [IntPtr]$id, [IntPtr]::Zero)
-            exit 0
-          }
-        }
-        $names = $dlg.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-      }
-      Start-Sleep -Milliseconds 150
-    }
-    throw "Image action '${name}' not available. Dialog $script:dialog. Controls $names, ID $id"
-  `,
-    18000
-  )
-}
 
 test.describe('Document images and draft recovery', () => {
   let app: TauriAppHandle | undefined
@@ -76,6 +25,92 @@ test.describe('Document images and draft recovery', () => {
     await app?.close()
     app = undefined
     await removeDirWithRetry(dir)
+  })
+
+  test('filename-assets follows pasted images, rename and Save As', async() => {
+    test.skip(process.platform !== 'win32', 'Exercises the Windows Save As dialog')
+    const source = path.join(dir, 'ABC.md')
+    const renamed = path.join(dir, 'DEF.md')
+    const savedAs = path.join(dir, 'GHI.md')
+    const image = path.join(dir, 'clipboard.png')
+    const pixels = createValidPngBuffer(16, 16)
+    fs.writeFileSync(image, pixels)
+    fs.writeFileSync(source, '# Report\n\nPaste here.\n')
+    app = await launchTauriApp({
+      args: [source],
+      preferences: { language: 'en', imageInsertAction: 'path', imagePreferRelativeDirectory: true }
+    })
+    const { browser, page, pid } = app
+    await mtExecuteCommand(page, 'file.preferences')
+    const preferences = await waitForNewPage(browser, (tab) => tab.url().includes('#/preference'))
+    await preferences.locator('.pref-sidebar .category .item', { hasText: 'Images & export' }).click()
+    const setting = preferences.locator('#setting-imageRelativeDirectoryName')
+    await expect(setting).toContainText('assets')
+    await setting.locator('.el-select').click()
+    const options = preferences.locator('.el-select-dropdown.pref-dropdown:visible')
+    await expect(options.getByRole('option')).toHaveText(['assets', 'filename-assets'])
+    await options.getByRole('option', { name: 'filename-assets', exact: true }).click()
+    await expect.poll(() => mtInvoke(page, 'mt::preferences::get', [])).toMatchObject({
+      imageRelativeDirectoryName: 'filename-assets'
+    })
+    await preferences.close()
+
+    const editor = page.locator('.mu-editor')
+    await editor.getByText('Paste here.', { exact: true }).click()
+    await page.keyboard.press('End')
+    await editor.evaluate((element, src) => {
+      const markdown = '![Clipboard image](clipboard.png)'
+      const imageData = JSON.stringify({
+        version: 1, markdown, src, documentId: 'another-document.md'
+      })
+      const escapeAttribute = (value: string): string => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/html', `<img src="${escapeAttribute(src)}" data-marktext-image="${escapeAttribute(imageData)}">`)
+      clipboardData.setData('text/plain', markdown)
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+    }, pathToFileURL(image).href)
+    await expect(editor.locator('.mu-image-container img')).toHaveJSProperty('naturalWidth', 16)
+    const read = (file: string): string => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+    await mtExecuteCommand(page, 'file.save')
+    await expect.poll(() => read(source)).toContain('ABC-assets/')
+    const sourceAssets = path.join(dir, 'ABC-assets')
+    const names = fs.readdirSync(sourceAssets)
+    expect(names).toHaveLength(1)
+    const [name] = names
+    expect(fs.readFileSync(path.join(sourceAssets, name))).toEqual(pixels)
+
+    expect(await mtInvoke(page, 'mt::fs::move', [source, renamed])).toBe(true)
+    expect(fs.existsSync(sourceAssets)).toBe(false)
+    expect(read(renamed)).toContain(`DEF-assets/${name}`)
+    await Promise.all([
+      confirmWindowsSaveDialog(pid, 15_000, path.basename(savedAs)),
+      mtExecuteCommand(page, 'file.save-as')
+    ])
+    await expect.poll(() => read(savedAs)).toContain(`GHI-assets/${name}`)
+    expect(fs.readFileSync(path.join(dir, 'DEF-assets', name))).toEqual(pixels)
+    expect(fs.readFileSync(path.join(dir, 'GHI-assets', name))).toEqual(pixels)
+    expect(read(renamed)).toContain(`DEF-assets/${name}`)
+
+    await expect(editor.locator('.mu-image-container img')).toHaveAttribute('src', /GHI-assets/)
+    await expect(editor).toHaveAttribute('contenteditable', 'true')
+    await editor.getByText('Report', { exact: true }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' updated')
+    await expect(editor).toContainText('Report updated')
+    await mtExecuteCommand(page, 'file.save')
+    await expect.poll(() => read(savedAs)).toContain('Report updated')
+    expect(read(savedAs)).toContain(`GHI-assets/${name}`)
+
+    const copyDir = path.join(dir, 'copies')
+    fs.mkdirSync(copyDir)
+    const copy = path.join(copyDir, path.basename(savedAs))
+    await Promise.all([
+      confirmWindowsSaveDialog(pid, 15_000, copy),
+      mtExecuteCommand(page, 'file.save-as')
+    ])
+    await expect.poll(() => read(copy)).toContain(`GHI-assets/${name}`)
+    expect(fs.readFileSync(path.join(copyDir, 'GHI-assets', name))).toEqual(pixels)
+    await expect(editor.locator('.mu-image-container img')).toHaveAttribute('src', /copies(?:%2f|\/)GHI-assets/i)
   })
 
   test('renaming a document moves its images and subsequent saves retain the updated link', async() => {
@@ -96,14 +131,14 @@ test.describe('Document images and draft recovery', () => {
     await page.keyboard.type(' pending')
     const [cancelled] = await Promise.all([
       mtInvoke(page, 'mt::fs::move', [src, dest]),
-      chooseImageAction(pid, 'Cancel')
+      chooseWindowsTaskDialog(pid, 'Cancel')
     ])
     expect(cancelled).toBe(false)
     expect(fs.existsSync(dest)).toBe(false)
     expect(fs.existsSync(path.join(dir, 'report.assets', 'fig.png'))).toBe(true)
     await Promise.all([
       mtInvoke(page, 'mt::fs::move', [src, dest]),
-      chooseImageAction(pid, 'Move image folder')
+      chooseWindowsTaskDialog(pid, 'Move image folder')
     ])
     expect(fs.existsSync(src)).toBe(false)
     expect(fs.existsSync(path.join(dir, 'summary.assets', 'fig.png'))).toBe(true)
@@ -133,7 +168,7 @@ test.describe('Document images and draft recovery', () => {
     const folder = page.locator('.side-bar-folder .folder-name', { hasText: 'archive' })
     await expect(file).toBeVisible()
     await expect(folder).toBeVisible()
-    await Promise.all([file.dragTo(folder), chooseImageAction(pid, 'Keep images in place')])
+    await Promise.all([file.dragTo(folder), chooseWindowsTaskDialog(pid, 'Keep images in place')])
     await expect.poll(() => fs.existsSync(dest)).toBe(true)
     await expect
       .poll(() => fs.readFileSync(dest, 'utf8'))

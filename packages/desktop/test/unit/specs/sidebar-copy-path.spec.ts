@@ -4,19 +4,19 @@ import { createPinia, setActivePinia } from 'pinia'
 const { writeText, invoke } = vi.hoisted(() => ({ writeText: vi.fn(), invoke: vi.fn() }))
 
 vi.hoisted(() => {
-  const w = globalThis as unknown as { window?: Record<string, unknown> }
-  w.window ??= {}
-  w.window.marktext = { env: { windowId: 1 } }
-  w.window.path = {
-    sep: '/',
-    normalize: (p: string) => p,
-    basename: (p: string) => p.split('/').pop() ?? p,
-    dirname: (p: string) => p.split('/').slice(0, -1).join('/') || '/'
-  }
-  w.window.desktop = {
-    ipcRenderer: { send: () => {}, on: () => {}, invoke },
+  window.marktext = { env: { windowId: 1 } }
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: {
+      sep: '/',
+      normalize: (p: string) => p,
+      basename: (p: string) => p.split('/').pop() ?? p,
+      dirname: (p: string) => p.split('/').slice(0, -1).join('/') || '/'
+    },
+    sendChannel: () => {},
+    onEvent: () => {},
+    invokeChannel: invoke,
     clipboard: { writeText }
-  }
+  } satisfies TestPlatform)
 })
 
 vi.mock('@/services/notification', () => ({

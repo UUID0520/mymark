@@ -1,4 +1,10 @@
 {
+  "fileHistory": {
+    "copyName": "{name} copy",
+    "copyExists": "Choose a different name to save an independent copy.",
+    "undoConflict": "The original path is occupied: {path}",
+    "undoMissing": "The moved item is no longer available: {path}"
+  },
   "drafts": {
     "title": "Recover drafts",
     "search": "Filter by title or path",
@@ -32,6 +38,47 @@
     "move": "Move image folder",
     "note": "Keeping the images in place updates relative links only. Check references outside the project before moving a folder."
   },
+  "images": {
+    "title": "Document Images",
+    "copySelected": "Copy Image",
+    "moveSelected": "Move or Rename Image…",
+    "trashSelected": "Move Image to Trash…",
+    "removeReference": "Remove Image Reference",
+    "uploadSelected": "Upload Image",
+    "copyLocal": "Copy All Local Images…",
+    "moveLocal": "Move All Local Images…",
+    "archive": "Collect All Images…",
+    "downloadRemote": "Download All Remote Images…",
+    "uploadLocal": "Upload All Local Images",
+    "pickFolder": "Choose an Image Destination Folder",
+    "confirmTrash": "Move this image to the Trash and remove its references in this document? Other documents may still use this image.\n\n{path}",
+    "confirmMove": "Move the image files and update their references in this document? Images used by other documents in the project will stay in place.",
+    "moveConfirm": "Move Images",
+    "processing": "Working on the document images…",
+    "summary": "{succeeded} processed, {failed} failed.",
+    "noImages": "There are no images for this operation.",
+    "retry": "Retry Failed Uploads",
+    "uploadFallback": "The upload failed. Saving the image to the configured image folder. {reason}",
+    "errors": {
+      "saveFirst": "Save the document before managing its image files.",
+      "selectionChanged": "Select the image again and retry the command.",
+      "notLocalImage": "The local image file is missing or unsupported.",
+      "symlink": "This image is a symbolic link. Its file was kept in place.",
+      "shared": "Another document may use this image. Its file was kept in place.",
+      "unsupportedReference": "The source of this image could not be located in the document.",
+      "missingFolder": "Choose an existing image destination folder.",
+      "conflict": "An image already exists at the destination. Choose a different name.",
+      "download": "The image download failed.",
+      "downloadType": "The server returned an unsupported image format.",
+      "uploaderMissing": "Choose an uploader in Image settings.",
+      "invalidUploadUrl": "The uploader did not return an HTTP or HTTPS image URL.",
+      "uploadTimeout": "The uploader did not finish within 30 seconds.",
+      "sourceChanged": "The original image changed during the operation and was kept in place.",
+      "referenceWrite": "The updated references could not be saved. The original image files were kept.",
+      "cleanupReferences": "MyMark kept the original file. Review its references in the document.",
+      "documentChanged": "The document changed during the image operation. Review its image links before continuing."
+    }
+  },
   "menu": {
     "settings": "Settings",
     "counter": {
@@ -51,9 +98,11 @@
       "clearRecentlyUsed": "Clear Recently Used",
       "save": "Save",
       "saveAs": "Save As...",
+      "saveCopy": "Save a Copy…",
       "autoSave": "Auto Save",
       "moveTo": "Move To",
       "rename": "Rename",
+      "undoFileOperation": "Undo Last File Operation",
       "export": "Export",
       "exportHtml": "Export as HTML",
       "exportPdf": "Export as PDF",
@@ -62,6 +111,7 @@
       "import": "Import",
       "print": "Print",
       "closeTab": "Close Tab",
+      "reopenClosedDocument": "Reopen Closed Document",
       "closeWindow": "Close Window",
       "quit": "Quit",
       "addFolder": "Add Folder…"
@@ -128,6 +178,8 @@
       "resetZoom": "Reset Zoom",
       "fullScreen": "Full Screen",
       "bringAllToFront": "Bring All to Front",
+      "cycle": "Switch to Next Window",
+      "editorWindow": "Editor Window {number}",
       "alwaysOnTop": "Always on Top"
     },
     "help": {
@@ -444,7 +496,10 @@
       "jpeg": "JPEG (Smaller)",
       "width": "Image width:",
       "scale": "Scale:",
-      "padding": "Padding"
+      "padding": "Padding",
+      "quality": "JPEG quality",
+      "requiresNewerMac": "Image export requires macOS 11 or later.",
+      "tooLarge": "The document is too large for image export at this width and scale."
     },
     "options": {
       "pageSizes": {
@@ -460,11 +515,6 @@
         "none": "None",
         "singleCell": "Single cell",
         "threeCells": "Three cells"
-      },
-      "headerFooterStyles": {
-        "default": "Default",
-        "simple": "Simple",
-        "styled": "Styled"
       },
       "themes": {
         "academic": "Academic",
@@ -553,8 +603,10 @@
         "showOpenedFiles": "Show opened files",
         "autoReveal": "Reveal the active file in the sidebar",
         "openFilesInPreviewMode": "Open sidebar files in preview tabs. Editing or double-clicking keeps the tab open.",
+        "showHidden": "Show hidden files and folders",
+        "showNonMarkdown": "Show non-Markdown files",
         "excludePatterns": "File tree exclusion rules",
-        "excludePatternsNotes": "Paths matching any glob rule are excluded from the file tree. Press Enter to add a rule and click × to remove one; commas within a rule are preserved. Reopen the folder to fully apply changes.",
+        "excludePatternsNotes": "Paths matching any glob rule are excluded from the file tree. Press Enter to add a rule or click × to remove one. Commas within a rule are preserved.",
         "removePattern": "Remove",
         "newPattern": "New exclusion rule",
         "patternExample": "For example: **/drafts/** or *.tmp",
@@ -647,10 +699,12 @@
     },
     "image": {
       "title": "Image",
+      "dotPrefix": "Prefix relative image paths with ./",
+      "escapeUrls": "Percent-encode spaces and parentheses in image paths",
       "actions": {
         "upload": "Upload to cloud",
         "folder": "Copy to folder",
-        "path": "Use absolute path"
+        "path": "Use the original file"
       },
       "folderSetting": {
         "title": "Folder Setting",
@@ -666,6 +720,11 @@
       },
       "uploader": {
         "title": "Image Uploader",
+        "picgoAppHelp": "Run PicGo with its local server enabled on port 36677.",
+        "testUpload": "Test Image Upload",
+        "testUploadHelp": "Sends a generated test image to the selected uploader.",
+        "testSucceeded": "Test upload succeeded. {url}",
+        "testFailed": "Test upload failed. {reason}",
         "picgoNotInstalled": "PicGo-Core is not installed",
         "picgoInstalled": "PicGo-Core is installed",
         "picgoDetectionFailed": "PicGo-Core detection failed",
@@ -690,6 +749,7 @@
         "scriptLocation": "Script Location",
         "services": {
           "picgo": "PicGo-Core",
+          "picgoApp": "PicGo (Desktop App)",
           "cliScript": "CLI Script"
         },
         "pleaseInstall": "Please install",
@@ -986,6 +1046,9 @@
     "ok": "OK"
   },
   "dialog": {
+    "createLinkedFile": "Create File",
+    "createLinkedFileMessage": "Create and open the linked file?\n{path}",
+    "createLinkedFileFailed": "Could not create the linked file",
     "moveToTrash": "Are you sure you want to move \"{name}\" to trash?",
     "cancel": "Cancel",
     "changesWillBeLost": "Changes will be lost",
@@ -1044,6 +1107,7 @@
       "saveTitle": "Save document to use a relative image directory",
       "saveMessage": "Saving the document will store the image in the configured relative directory. Canceling will store the image in the global image directory.",
       "saveDocumentFolderMessage": "Save the document to use its image folder. Canceling will stop this insertion.",
+      "saveFilenameAssetsMessage": "Save the document to create an image folder using its filename. Canceling will stop this insertion.",
       "failed": "Could not insert the image",
       "documentFolderInvalid": "Set a valid local folder in the document's typora-copy-images-to field.",
       "documentFolderSaveRequired": "Save the document before inserting an image into its configured folder.",

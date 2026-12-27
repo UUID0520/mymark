@@ -95,7 +95,7 @@ export default function image(
     this: Renderer,
     { h, block, token }: ISyntaxRenderOptions & { token: TSelectableImageToken },
 ) {
-    const imageSrc = getImageSrc(token.attrs.src ?? '');
+    const imageSrc = getImageSrc(token.attrs.src ?? '', this.environment.imageRoot);
     const selectedImage = this.environment.selectedImage;
     const { translate } = this.environment;
     const data = {

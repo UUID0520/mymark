@@ -7,23 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildThemeModeTogglePatch } from 'common/theme'
 
 vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string; dirname: (p: string) => string }
-      marktext?: { env: { windowId: number } }
-      desktop?: {
-        clipboard: { writeText: (s: string) => void }
-        ipcRenderer: { send: (...a: unknown[]) => void; on: (...a: unknown[]) => void }
-      }
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', dirname: (p: string) => p }
-  w.window.marktext ??= { env: { windowId: 1 } }
-  w.window.desktop ??= {
-    clipboard: { writeText: () => {} },
-    ipcRenderer: { send: () => {}, on: () => {} }
-  }
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: { sep: '/', dirname: (p: string) => p }
+  } satisfies TestPlatform)
+  window.marktext ??= { env: { windowId: 1 } }
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    clipboard: { writeText: async() => true },
+    sendChannel: () => {},
+    onEvent: () => {}
+  } satisfies TestPlatform)
 })
 
 vi.mock('@/services/notification', () => ({ default: { notify: vi.fn(), name: 'notify' } }))

@@ -1,12 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 
-// `@/store/editor` transitively imports `@/config`, which reads
-// `window.path.sep` at module load (normally injected by the preload bridge).
-// Stub it before the hoisted imports run so the store graph can load.
 vi.hoisted(() => {
-  const w = globalThis as unknown as { window?: { path?: { sep: string } } }
-  w.window ??= {}
-  w.window.path ??= { sep: '/' }
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: { sep: '/' }
+  } satisfies TestPlatform)
 })
 
 import { createSelectionFormatState } from '@/store/editor'

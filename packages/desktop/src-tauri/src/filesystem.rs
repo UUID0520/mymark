@@ -396,6 +396,16 @@ pub fn atomic_write_bytes(pathname: &str, content: &[u8]) -> Result<(), String> 
         .map_err(|e| e.error.to_string())
 }
 
+pub fn atomic_write_new_bytes(path: &Path, content: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let dir = path.parent().ok_or("Missing destination directory")?;
+    let mut temp = NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+    temp.write_all(content).map_err(|e| e.to_string())?;
+    temp.as_file().sync_all().map_err(|e| e.to_string())?;
+    temp.persist_noclobber(path).map_err(|e| e.error.to_string())?;
+    Ok(())
+}
+
 pub fn copy_recursive(src: &str, dest: &str) -> Result<(), String> {
     let s = Path::new(src);
     let d = Path::new(dest);
@@ -416,20 +426,90 @@ pub fn copy_recursive(src: &str, dest: &str) -> Result<(), String> {
 }
 
 pub fn move_path_no_overwrite(src: &str, dest: &str) -> Result<(), String> {
-    if Path::new(dest).exists() {
-        return Err("Destination already exists".to_string());
+    let source = Path::new(src);
+    let target = Path::new(dest);
+    let parent = target.parent().ok_or("Missing destination directory")?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    match rename_path_no_overwrite(source, target) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
+            move_across_devices(source, target, parent)
+        }
+        Err(error) => Err(error.to_string()),
     }
-    if let Some(parent) = Path::new(dest).parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+}
+
+fn move_across_devices(source: &Path, target: &Path, target_parent: &Path) -> Result<(), String> {
+    let real_source = fs::canonicalize(source).map_err(|error| error.to_string())?;
+    let real_parent = fs::canonicalize(target_parent).map_err(|error| error.to_string())?;
+    if real_parent.starts_with(real_source) {
+        return Err(t("sideBar.move.invalidTarget"));
     }
-    if fs::rename(src, dest).is_ok() {
-        return Ok(());
+    let source_parent = source.parent().ok_or("Missing source directory")?;
+    let source_stage = tempfile::tempdir_in(source_parent).map_err(|error| error.to_string())?;
+    let target_stage = tempfile::tempdir_in(target_parent).map_err(|error| error.to_string())?;
+    let copied = target_stage.path().join("item");
+    let parked = source_stage.path().join("item");
+    for entry in walkdir::WalkDir::new(source) {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if !entry.file_type().is_file() && !entry.file_type().is_dir() {
+            return Err(t("sideBar.move.crossDevice"));
+        }
     }
-    copy_recursive(src, dest)?;
-    if Path::new(src).is_dir() {
-        fs::remove_dir_all(src).map_err(|e| e.to_string())
-    } else {
-        fs::remove_file(src).map_err(|e| e.to_string())
+    copy_recursive(&clean_path_string(source), &clean_path_string(&copied))?;
+    rename_path_no_overwrite(source, &parked).map_err(|error| error.to_string())?;
+    if let Err(error) = rename_path_no_overwrite(&copied, target) {
+        if let Err(rollback) = rename_path_no_overwrite(&parked, source) {
+            // A concurrent writer owns the original path. Keep the original item accessible.
+            let recovery = source_stage.keep();
+            return Err(format!("{error}\n{rollback}: {}", recovery.join("item").display()));
+        }
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+pub fn rename_path_no_overwrite(source: &Path, target: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
+
+        let to_wide = |path: &Path| -> std::io::Result<Vec<u16>> {
+            let path = std::path::absolute(path)?;
+            let name = path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?;
+            let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+            let path = fs::canonicalize(parent)?.join(name);
+            let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+            if wide.contains(&0) {
+                return Err(std::io::ErrorKind::InvalidInput.into());
+            }
+            wide.push(0);
+            Ok(wide)
+        };
+        let source = to_wide(source)?;
+        let target = to_wide(target)?;
+        unsafe { MoveFileExW(PCWSTR(source.as_ptr()), PCWSTR(target.as_ptr()), MOVE_FILE_FLAGS(0)) }
+            .map_err(|error| std::io::Error::from_raw_os_error(error.code().0 & 0xffff))
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let source = std::ffi::CString::new(source.as_os_str().as_bytes())?;
+        let target = std::ffi::CString::new(target.as_os_str().as_bytes())?;
+        #[cfg(target_os = "linux")]
+        let moved = unsafe {
+            libc::renameat2(libc::AT_FDCWD, source.as_ptr(), libc::AT_FDCWD, target.as_ptr(), libc::RENAME_NOREPLACE)
+        };
+        #[cfg(target_os = "macos")]
+        let moved = unsafe { libc::renamex_np(source.as_ptr(), target.as_ptr(), libc::RENAME_EXCL) };
+        if moved == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (source, target);
+        Err(std::io::ErrorKind::Unsupported.into())
     }
 }
 
@@ -686,7 +766,12 @@ impl DocumentWriteCoordinator {
     }
 }
 
-pub fn confirm_and_trash_item(win: Option<&WebviewWindow>, full_path: &str) -> Result<bool, String> {
+pub enum TrashOutcome {
+    Canceled,
+    Trashed(Option<String>),
+}
+
+pub fn confirm_and_trash_item(win: Option<&WebviewWindow>, full_path: &str) -> Result<TrashOutcome, String> {
     let name = Path::new(full_path)
         .file_name()
         .and_then(|s| s.to_str())
@@ -707,10 +792,24 @@ pub fn confirm_and_trash_item(win: Option<&WebviewWindow>, full_path: &str) -> R
         true
     };
     if !confirmed {
-        return Ok(false);
+        return Ok(TrashOutcome::Canceled);
     }
-    trash::delete(full_path).map_err(|e| e.to_string())?;
-    Ok(true)
+    #[cfg(target_os = "macos")]
+    let trash_path = objc2::rc::autoreleasepool(|_| {
+        use objc2_foundation::{NSFileManager, NSString, NSURL};
+        let url = NSURL::fileURLWithPath(&NSString::from_str(full_path));
+        let mut trashed_url = None;
+        NSFileManager::defaultManager()
+            .trashItemAtURL_resultingItemURL_error(&url, Some(&mut trashed_url))
+            .map_err(|error| error.to_string())?;
+        Ok::<_, String>(trashed_url.and_then(|url| url.path()).map(|path| path.to_string()))
+    })?;
+    #[cfg(not(target_os = "macos"))]
+    let trash_path = {
+        trash::delete(full_path).map_err(|error| error.to_string())?;
+        None
+    };
+    Ok(TrashOutcome::Trashed(trash_path))
 }
 
 struct CachedDirImages {

@@ -3,8 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const { fileSearchMock } = vi.hoisted(() => ({ fileSearchMock: vi.fn() }))
 
-vi.mock('@/node/fileSearcher', () => ({
-  default: class {
+vi.mock('@/node/ripgrepSearcher', () => ({
+  FileSearcher: class {
     search = fileSearchMock
   }
 }))
@@ -31,13 +31,9 @@ describe('QuickOpenCommand recent files', () => {
 
   beforeEach(() => {
     recentDocuments = []
-    Object.assign(window, {
-      desktop: {
-        ipcRenderer: {
-          invoke: vi.fn(async() => recentDocuments),
-          send: vi.fn()
-        }
-      },
+    window.__MT_TEST_PLATFORM__ = {
+      invokeChannel: vi.fn(async() => recentDocuments),
+      sendChannel: vi.fn(),
       fileUtils: {
         isChildOfDirectory: (dir: string, child: string) =>
           path.posix.relative(dir, child).startsWith('..') === false,
@@ -49,7 +45,7 @@ describe('QuickOpenCommand recent files', () => {
         dirname: path.posix.dirname,
         relative: path.posix.relative
       }
-    })
+    }
     fileSearchMock.mockReset()
   })
 

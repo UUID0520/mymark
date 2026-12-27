@@ -14,7 +14,7 @@ use notify::{
     Watcher as NotifyWatcher,
 };
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -26,6 +26,59 @@ use walkdir::WalkDir;
 pub const WATCHER_STABILITY_THRESHOLD_MS: u64 = 1000;
 pub const WATCHER_STABILITY_POLL_INTERVAL_MS: u64 = 150;
 pub const TREE_BATCH_CHUNK_SIZE: usize = 250;
+
+#[derive(Clone)]
+struct TreeVisibility {
+    exclusions: Option<GlobSet>,
+    show_hidden: bool,
+    show_non_markdown: bool,
+}
+
+impl TreeVisibility {
+    fn new(preferences: &PreferencesStore) -> Self {
+        Self {
+            exclusions: build_exclude_globset(&preferences.get_string_vec("treePathExcludePatterns")),
+            show_hidden: preferences.get_bool("treeShowHidden", true),
+            show_non_markdown: preferences.get_bool("treeShowNonMarkdown", false),
+        }
+    }
+
+    fn shows_entry(&self, path: &Path) -> bool {
+        !is_path_excluded(&clean_path_string(path), self.exclusions.as_ref())
+            && (self.show_hidden || !is_hidden_entry(path))
+    }
+
+    fn shows_event_path(&self, root: &str, path: &Path) -> bool {
+        for entry in path.ancestors() {
+            if is_same_path(&clean_path_string(entry), root) {
+                return true;
+            }
+            if !self.shows_entry(entry) {
+                return false;
+            }
+        }
+        false
+    }
+
+    fn shows_file(&self, pathname: &str) -> bool {
+        self.show_non_markdown || has_markdown_extension(pathname)
+    }
+}
+
+fn is_hidden_entry(path: &Path) -> bool {
+    if path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.')) {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
+        if let Ok(metadata) = fs::symlink_metadata(path) {
+            return metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN.0 != 0;
+        }
+    }
+    false
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -374,8 +427,7 @@ impl FileWatcherManager {
         let id = format!("{}:{:?}:{}", window_id, kind, watch_path);
         let use_polling = is_unc_path(watch_path)
             || self.preferences.get_bool("watcherUsePolling", false);
-        let exclude_patterns = self.preferences.get_string_vec("treePathExcludePatterns");
-        let globset = build_exclude_globset(&exclude_patterns);
+        let visibility = TreeVisibility::new(&self.preferences);
 
         let disposed = Arc::new(AtomicBool::new(false));
         let watch_target = PathBuf::from(watch_path);
@@ -442,11 +494,11 @@ impl FileWatcherManager {
             if let Some(ctx) = context.clone() {
                 let this = self.clone();
                 let wp = watch_path.to_string();
-                let gs = globset.clone();
+                let visibility = visibility.clone();
                 let disp = disposed.clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = tokio::task::spawn_blocking(move || {
-                        scan_initial_directory(&this, window_id, &wp, &ctx, gs.as_ref(), &disp, true);
+                        scan_initial_directory(&this, window_id, &wp, &ctx, &visibility, &disp, true);
                     })
                     .await;
                 });
@@ -458,10 +510,8 @@ impl FileWatcherManager {
         let wp = watch_path.to_string();
         let ctx_opt = context;
         let disp = disposed;
-        let gs = globset;
         let file_event_gen = Arc::new(AtomicU64::new(0));
         tauri::async_runtime::spawn(async move {
-            let mut seen_files: HashSet<String> = HashSet::new();
             while let Some(res) = rx_raw.recv().await {
                 if disp.load(Ordering::SeqCst) {
                     break;
@@ -474,9 +524,8 @@ impl FileWatcherManager {
                             &wp,
                             kind,
                             ctx_opt.as_ref(),
-                            gs.as_ref(),
+                            &visibility,
                             &ev,
-                            &mut seen_files,
                             &disp,
                             &file_event_gen,
                         );
@@ -553,20 +602,14 @@ fn scan_initial_directory(
     window_id: u64,
     watch_path: &str,
     ctx: &ProjectRoot,
-    globset: Option<&GlobSet>,
+    visibility: &TreeVisibility,
     disposed: &AtomicBool,
     emit_ready: bool,
 ) {
     let walker = WalkDir::new(watch_path)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|entry| {
-            let p = entry.path().to_string_lossy().to_string();
-            if p == watch_path {
-                return true;
-            }
-            !is_path_excluded(&p, globset)
-        });
+        .filter_entry(|entry| entry.depth() == 0 || visibility.shows_entry(entry.path()));
 
     let mut batch: Vec<TreeBatchEntry> = Vec::with_capacity(TREE_BATCH_CHUNK_SIZE);
     let flush_batch = |entries: &mut Vec<TreeBatchEntry>| {
@@ -613,14 +656,14 @@ fn scan_initial_directory(
                     flush_batch(&mut batch);
                 }
             }
-        } else if entry.file_type().is_file() && has_markdown_extension(&path_str) {
+        } else if entry.file_type().is_file() && visibility.shows_file(&path_str) {
             if let Ok(meta) = entry.metadata() {
                 let node = TreeFileNode {
+                    is_markdown: has_markdown_extension(&path_str),
                     pathname: path_str,
                     name: entry.file_name().to_string_lossy().to_string(),
                     is_file: true,
                     is_directory: false,
-                    is_markdown: true,
                     birth_time: system_time_ms(meta.created()),
                     mtime_ms: system_time_ms(meta.modified()),
                 };
@@ -658,9 +701,8 @@ fn process_notify_event(
     watch_path: &str,
     kind: WatchKind,
     ctx: Option<&ProjectRoot>,
-    globset: Option<&GlobSet>,
+    visibility: &TreeVisibility,
     ev: &Event,
-    seen_files: &mut HashSet<String>,
     disposed: &Arc<AtomicBool>,
     file_event_gen: &Arc<AtomicU64>,
 ) {
@@ -672,14 +714,13 @@ fn process_notify_event(
         if kind == WatchKind::File && !is_same_path(&path_str, watch_path) {
             continue;
         }
-        if is_path_excluded(&path_str, globset) {
-            continue;
-        }
-
         if kind == WatchKind::Dir {
             let Some(root_ctx) = ctx else {
                 continue;
             };
+            if !visibility.shows_event_path(watch_path, raw_path) {
+                continue;
+            }
             match &ev.kind {
                 EventKind::Create(CreateKind::Folder) => {
                     emit_dir_tree_event(mgr, window_id, root_ctx, "addDir", &path_str);
@@ -705,12 +746,8 @@ fn process_notify_event(
                             status: "unavailable".to_string(),
                             error: None,
                         });
-                    } else if raw_path.exists() {
-                        // Still present -> ignore spurious remove
-                    } else if has_markdown_extension(&path_str) {
-                        emit_dir_unlink_event(mgr, window_id, root_ctx, "unlink", &path_str);
-                    } else {
-                        emit_dir_unlink_event(mgr, window_id, root_ctx, "unlinkDir", &path_str);
+                    } else if !raw_path.exists() {
+                        emit_missing_tree_path(mgr, window_id, root_ctx, &path_str);
                     }
                 }
                 EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_)) => {
@@ -719,7 +756,7 @@ fn process_notify_event(
                         let mgr_c = mgr.clone();
                         let sub_path = path_str.clone();
                         let ctx_c = root_ctx.clone();
-                        let gs_c = globset.cloned();
+                        let visibility = visibility.clone();
                         let disp_c = disposed.clone();
                         tauri::async_runtime::spawn(async move {
                             let _ = tokio::task::spawn_blocking(move || {
@@ -728,26 +765,21 @@ fn process_notify_event(
                                     window_id,
                                     &sub_path,
                                     &ctx_c,
-                                    gs_c.as_ref(),
+                                    &visibility,
                                     &disp_c,
                                     false,
                                 );
                             })
                             .await;
                         });
-                    } else if raw_path.is_file() && has_markdown_extension(&path_str) {
+                    } else if raw_path.is_file() && visibility.shows_file(&path_str) {
                         emit_dir_file_event(mgr, window_id, root_ctx, "add", &path_str);
-                        seen_files.insert(path_str);
                     } else if !raw_path.exists() {
-                        if has_markdown_extension(&path_str) {
-                            emit_dir_unlink_event(mgr, window_id, root_ctx, "unlink", &path_str);
-                        } else {
-                            emit_dir_unlink_event(mgr, window_id, root_ctx, "unlinkDir", &path_str);
-                        }
+                        emit_missing_tree_path(mgr, window_id, root_ctx, &path_str);
                     }
                 }
                 EventKind::Modify(_) => {
-                    if raw_path.is_file() && has_markdown_extension(&path_str) {
+                    if raw_path.is_file() && visibility.shows_file(&path_str) {
                         if let Ok(meta) = fs::metadata(raw_path) {
                             let val = serde_json::json!({
                                 "pathname": path_str,
@@ -962,6 +994,12 @@ fn emit_dir_file_event(
             change,
         });
     }
+}
+
+fn emit_missing_tree_path(mgr: &FileWatcherManager, window_id: u64, root: &ProjectRoot, path: &str) {
+    // Rename notifications may omit the old entry's type even when its name has an extension.
+    emit_dir_unlink_event(mgr, window_id, root, "unlink", path);
+    emit_dir_unlink_event(mgr, window_id, root, "unlinkDir", path);
 }
 
 fn emit_dir_unlink_event(

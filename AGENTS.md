@@ -1,6 +1,8 @@
 # Development Rules
 
-This file provides guidance to AI agents when working with code in this repository.
+Follow [AgentsRules.md](./AgentsRules.md) for repository-wide development,
+review, and refactoring rules. Use the conventions in this file and the
+applicable package-level `AGENTS.md` for the area you change.
 
 ## Project Overview
 

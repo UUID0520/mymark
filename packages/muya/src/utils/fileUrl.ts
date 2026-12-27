@@ -53,14 +53,29 @@ export function localPathToFileUrl(src: string): string {
     return `file://${normalized}`;
 }
 
+export function resolveSiteImagePath(src: string, root?: string): string {
+    if (!root || !/^\/(?![/\\])/.test(src))
+        return src;
+    const suffix = src.search(/[?#]/);
+    const path = suffix < 0 ? src : src.slice(0, suffix);
+    // File URL normalization also recognizes percent-encoded dot segments.
+    const relative = path.replace(/%2f|%5c/gi, '/')
+        .split('/')
+        .map(segment => /^(?:\.|%2e){1,2}$/i.test(segment) ? segment.replace(/%2e/gi, '.') : segment)
+        .join('/');
+    const rooted = resolveRelativePath('/', relative.replace(/^\/+/, ''));
+    const resolved = resolveRelativePath(encodeDirnameForUrl(root), rooted.slice(1));
+    return suffix < 0 ? resolved : resolved + src.slice(suffix);
+}
+
 // Resolve local exported image paths to absolute file URLs so exports retain images
 // outside the source folder (#230, #678). Leave non-image and remote URLs unchanged.
-export function resolveExportImageSrc(src: string): string {
+export function resolveExportImageSrc(src: string, imageRoot?: string): string {
     if (!src || URL_SCHEME_REG.test(src) || !IMAGE_EXT_REG.test(src))
         return src;
 
     // marked percent-encodes `\` in Markdown image destinations (#5714).
-    const path = src.replace(/%5c/gi, '/');
+    const path = resolveSiteImagePath(src.replace(/%5c/gi, '/'), imageRoot);
     if (ABSOLUTE_LOCAL_REG.test(path))
         return localPathToFileUrl(path);
 

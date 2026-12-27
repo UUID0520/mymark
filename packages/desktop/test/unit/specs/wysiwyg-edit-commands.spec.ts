@@ -20,7 +20,6 @@ vi.mock('@/platform/ipc', () => ({
   getEditorContextMenuTemplate,
   invokeChannel: vi.fn().mockResolvedValue(undefined),
   onEvent: vi.fn(),
-  onKeybindingsSaved: vi.fn(),
   sendChannel: vi.fn()
 }))
 vi.mock('@/platform/assets', () => ({ installAssetHook: vi.fn() }))

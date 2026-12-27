@@ -2,23 +2,18 @@ import type * as FileSystemModule from '@/util/fileSystem'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-// `@/store/project` reaches window.path (via @/config) and window.fileUtils at
-// runtime. Stub the surfaces before the hoisted imports run.
-vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string; normalize: (p: string) => string; basename: (p: string) => string; dirname: (p: string) => string }
-      fileUtils?: { hasMarkdownExtension: (n: string) => boolean; pathExists: (p: string) => Promise<boolean> }
-      desktop?: { ipcRenderer: { send: (...a: unknown[]) => void; on: (...a: unknown[]) => void } }
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', normalize: (p) => p, basename: (p) => p, dirname: (p) => p }
-  w.window.fileUtils ??= {
-    hasMarkdownExtension: (n: string) => n.endsWith('.md'),
-    pathExists: () => Promise.resolve(false)
-  }
-  w.window.desktop ??= { ipcRenderer: { send: () => {}, on: () => {} } }
+const testPlatform = vi.hoisted(() => {
+  const platform = {
+    path: { sep: '/', normalize: (p) => p, basename: (p) => p, dirname: (p) => p },
+    fileUtils: {
+      hasMarkdownExtension: (n: string) => n.endsWith('.md'),
+      pathExists: () => Promise.resolve(false)
+    },
+    sendChannel: () => {},
+    onEvent: () => {}
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 
 vi.mock('@/services/notification', () => ({
@@ -42,7 +37,7 @@ describe('CREATE_FILE_DIRECTORY — name conflict guard (#1946)', () => {
   })
 
   it('does not create (overwrite) when a file with the same name exists; notifies instead', async() => {
-    window.fileUtils.pathExists = vi.fn(() => Promise.resolve(true))
+    testPlatform.fileUtils.pathExists = vi.fn(() => Promise.resolve(true))
     const store = useProjectStore()
     store.createCache = { dirname: '/docs', type: 'file' }
 
@@ -53,7 +48,7 @@ describe('CREATE_FILE_DIRECTORY — name conflict guard (#1946)', () => {
   })
 
   it('creates the file when there is no conflict', async() => {
-    window.fileUtils.pathExists = vi.fn(() => Promise.resolve(false))
+    testPlatform.fileUtils.pathExists = vi.fn(() => Promise.resolve(false))
     const store = useProjectStore()
     store.createCache = { dirname: '/docs', type: 'file' }
 

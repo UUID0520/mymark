@@ -32,6 +32,7 @@ class InlineEngine {
                 readOnly: muya.isReadOnly,
                 softNewlineAsSpace: muya.options.softNewlineAsSpace,
                 references: this.labels,
+                imageRoot: muya.options.imageRoot?.(),
                 selectedImage: selected ? { block: selected.block, range: { ...selected.imageInfo.token.range } } : null,
                 translate: text => muya.i18n.t(text),
             };

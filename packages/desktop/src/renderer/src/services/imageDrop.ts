@@ -2,29 +2,32 @@ import { ElMessageBox } from 'element-plus'
 import { t } from '../i18n'
 import { useEditorStore } from '../store/editor'
 import { usePreferencesStore } from '../store/preferences'
-import { getDocumentImageFolder } from '../util/documentImageFolder'
+import { getDocumentImageFolder, usesFilenameAssets } from '../util/documentImageFolder'
 import notice from './notification'
 
-let pendingDrop = false
+let pendingImageSave = false
 
-export const beforeImageDrop = (): Promise<boolean> | undefined => {
+export const beforeImageInsert = (trigger: 'drop' | 'paste'): Promise<boolean> | undefined => {
   const editorStore = useEditorStore()
   const file = editorStore.currentFile
   const preferences = usePreferencesStore()
   if (!file) return
+  const filenameAssets = preferences.imageInsertAction !== 'upload' && usesFilenameAssets(preferences)
+  if (trigger === 'paste' && !filenameAssets) return
   const documentFolder = getDocumentImageFolder(file.markdown ?? '', file.pathname, file.isPendingCreation)
-  const needsDocumentSave = documentFolder?.kind === 'unsaved'
-  const needsGlobalSave = preferences.imageInsertAction === 'folder' &&
-    preferences.imagePreferRelativeDirectory && (!file.pathname || file.isPendingCreation)
-  if (!needsDocumentSave && !needsGlobalSave) {
+  const unsaved = !file.pathname || file.isPendingCreation
+  const needsDocumentSave = documentFolder?.kind === 'unsaved' || (filenameAssets && unsaved)
+  const prefersRelativeFolder = preferences.imageInsertAction === 'folder' && preferences.imagePreferRelativeDirectory
+  if (!needsDocumentSave && !(prefersRelativeFolder && unsaved)) {
     return documentFolder ? Promise.resolve(!file.readOnly && !file.modeChanging) : undefined
   }
-  if (pendingDrop || file.readOnly || file.modeChanging) return Promise.resolve(false)
+  if (pendingImageSave || file.readOnly || file.modeChanging) return Promise.resolve(false)
   const isCurrentDocument = () => editorStore.currentFile?.id === file.id &&
     !editorStore.currentFile.readOnly && !editorStore.currentFile.modeChanging
 
-  pendingDrop = true
-  const message = needsDocumentSave ? 'editor.imageDrop.saveDocumentFolderMessage' : 'editor.imageDrop.saveMessage'
+  pendingImageSave = true
+  const message = documentFolder?.kind === 'unsaved' ? 'editor.imageDrop.saveDocumentFolderMessage'
+    : filenameAssets ? 'editor.imageDrop.saveFilenameAssetsMessage' : 'editor.imageDrop.saveMessage'
   return ElMessageBox.confirm(t(message), t('editor.imageDrop.saveTitle'), {
     confirmButtonText: t('dialog.save'),
     cancelButtonText: t('common.cancel'),
@@ -38,8 +41,8 @@ export const beforeImageDrop = (): Promise<boolean> | undefined => {
     if (reason !== 'cancel' && reason !== 'close') throw reason
     return !needsDocumentSave && isCurrentDocument()
   }).catch((error) => {
-    console.error('Unable to prepare image drop:', error)
+    console.error('Unable to prepare image insertion:', error)
     void notice.notify({ title: t('editor.imageDrop.failed'), type: 'error' })
     return false
-  }).finally(() => { pendingDrop = false })
+  }).finally(() => { pendingImageSave = false })
 }

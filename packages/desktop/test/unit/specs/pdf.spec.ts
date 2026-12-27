@@ -1,31 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-// `@/util/pdf` reads `window.path.join` and (for disk themes)
-// `window.marktext.paths` / `window.fileUtils` at call time, all normally
-// injected by the preload bridge. Stub the surface before the hoisted imports
-// run so the module graph can load. Per-test overrides below swap the
-// `window.fileUtils` behavior via `vi.resetModules()` + dynamic import.
 vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string, join: (...parts: string[]) => string }
-      marktext?: { paths: { userDataPath: string } }
-      fileUtils?: { isFile: (p: string) => Promise<boolean>, readFile: (p: string) => Promise<unknown> }
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', join: (...parts: string[]) => parts.join('/') }
-  w.window.marktext ??= { paths: { userDataPath: '/userData' } }
-  w.window.fileUtils ??= { isFile: async() => false, readFile: async() => '' }
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: { sep: '/', join: (...parts: string[]) => parts.join('/') }
+  } satisfies TestPlatform)
 })
 
-// NOTE: `academic.theme.css?inline` / `liber.theme.css?inline` resolve to an
-// EMPTY string under vitest (no CSS `?inline` transform is configured), so the
-// academic/liber branch contributes no CSS in this environment. We therefore
-// characterize the branch *dispatch* (academic/liber take the inline path and
-// never touch `window.fileUtils`/`window.marktext`, unlike a disk theme name)
-// rather than asserting a theme-specific selector token, which is unavailable
-// here.
+// Vitest does not load the inline theme CSS. These cases exercise theme selection.
 
 const loadPdf = async() => {
   return import('@/util/pdf')
@@ -34,23 +15,16 @@ const loadPdf = async() => {
 describe('getCssForOptions', () => {
   beforeEach(() => {
     vi.resetModules()
-    const w = globalThis as unknown as {
-      window: {
-        marktext: { paths: { userDataPath: string } }
-        fileUtils: { isFile: (p: string) => Promise<boolean>, readFile: (p: string) => Promise<unknown> }
-      }
-    }
-    w.window.marktext = { paths: { userDataPath: '/userData' } }
-    w.window.fileUtils = { isFile: async() => false, readFile: async() => '' }
+    window.__MARKTEXT_TAURI_BOOT__ = { paths: { userData: '/userData', resources: '', cwd: '' } }
+    Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+      fileUtils: { isFile: async() => false, readFile: async() => '' }
+    } satisfies TestPlatform)
   })
 
   it('academic/liber take the inline-theme branch (no disk access required)', async() => {
+    delete window.__MARKTEXT_TAURI_BOOT__
+    delete window.__MT_TEST_PLATFORM__?.fileUtils
     const { getCssForOptions } = await loadPdf()
-    // Remove the disk surfaces entirely: if academic/liber tried a disk read
-    // these would throw. They must not.
-    const w = globalThis as unknown as { window: Record<string, unknown> }
-    delete w.window.marktext
-    delete w.window.fileUtils
 
     await expect(getCssForOptions({ theme: 'academic' })).resolves.toBeTypeOf('string')
     await expect(getCssForOptions({ theme: 'liber' })).resolves.toBeTypeOf('string')
@@ -58,8 +32,6 @@ describe('getCssForOptions', () => {
 
   it('appends no theme CSS for theme:"default" (disk lookup misses) or {}', async() => {
     const { getCssForOptions } = await loadPdf()
-    // 'default' is NOT special-cased: it falls into the disk branch, which
-    // reads window.marktext.paths + window.fileUtils.isFile (→ false here).
     const def = await getCssForOptions({ theme: 'default' })
     const empty = await getCssForOptions({})
 
@@ -68,13 +40,12 @@ describe('getCssForOptions', () => {
     expect(def).toContain('.markdown-body{')
   })
 
-  it('reads a custom theme name from disk via window.fileUtils', async() => {
+  it('loads a custom theme from the export themes directory', async() => {
     const isFile = vi.fn(async() => true)
     const readFile = vi.fn(async() => '.custom{}')
-    const w = globalThis as unknown as {
-      window: { fileUtils: { isFile: typeof isFile, readFile: typeof readFile } }
-    }
-    w.window.fileUtils = { isFile, readFile }
+    Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+      fileUtils: { isFile, readFile }
+    } satisfies TestPlatform)
 
     const { getCssForOptions } = await loadPdf()
     const css = await getCssForOptions({ theme: 'mytheme' })
@@ -84,10 +55,9 @@ describe('getCssForOptions', () => {
   })
 
   it('omits the disk theme CSS when the theme file is absent', async() => {
-    const w = globalThis as unknown as {
-      window: { fileUtils: { isFile: () => Promise<boolean>, readFile: () => Promise<unknown> } }
-    }
-    w.window.fileUtils = { isFile: async() => false, readFile: async() => '.custom{}' }
+    Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+      fileUtils: { isFile: async() => false, readFile: async() => '.custom{}' }
+    } satisfies TestPlatform)
 
     const { getCssForOptions } = await loadPdf()
     const css = await getCssForOptions({ theme: 'mytheme' })
@@ -98,10 +68,9 @@ describe('getCssForOptions', () => {
   it('round-trips a disk theme containing CSS child-combinator (>) selectors', async() => {
     // The whole stylesheet is escapeHTML → sanitize → unescapeHTML'd, so a `>`
     // in a theme selector must survive the round-trip unmangled.
-    const w = globalThis as unknown as {
-      window: { fileUtils: { isFile: () => Promise<boolean>, readFile: () => Promise<string> } }
-    }
-    w.window.fileUtils = { isFile: async() => true, readFile: async() => '.a > .b{color:red}' }
+    Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+      fileUtils: { isFile: async() => true, readFile: async() => '.a > .b{color:red}' }
+    } satisfies TestPlatform)
 
     const { getCssForOptions } = await loadPdf()
     const css = await getCssForOptions({ theme: 'mytheme' })
@@ -126,13 +95,12 @@ describe('getCssForOptions', () => {
     // the user's font wins over the theme — so the override rule must be emitted
     // AFTER the theme block (same specificity → later wins), otherwise the theme
     // silently clobbers the user's font size / line height / family.
-    const w = globalThis as unknown as {
-      window: { fileUtils: { isFile: () => Promise<boolean>, readFile: () => Promise<string> } }
-    }
-    w.window.fileUtils = {
-      isFile: async() => true,
-      readFile: async() => '.markdown-body{font-size:99px;line-height:9;font-family:"Theme";}'
-    }
+    Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+      fileUtils: {
+        isFile: async() => true,
+        readFile: async() => '.markdown-body{font-size:99px;line-height:9;font-family:"Theme";}'
+      }
+    } satisfies TestPlatform)
 
     const { getCssForOptions } = await loadPdf()
     const css = await getCssForOptions({

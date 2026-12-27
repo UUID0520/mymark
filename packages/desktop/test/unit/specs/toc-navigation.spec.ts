@@ -1,25 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-// `@/store/editor` transitively imports `@/config`, which reads `window.path`
-// at module load and reaches `window.desktop` at runtime. Stub those surfaces
-// (normally injected by the desktop bridge) before the hoisted imports run.
 vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string; dirname: (p: string) => string }
-      desktop?: {
-        clipboard: { writeText: (s: string) => void }
-        ipcRenderer: { send: (...a: unknown[]) => void; on: (...a: unknown[]) => void }
-      }
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', dirname: (p: string) => p }
-  w.window.desktop ??= {
-    clipboard: { writeText: () => {} },
-    ipcRenderer: { send: () => {}, on: () => {} }
-  }
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: { sep: '/', dirname: (p: string) => p },
+    clipboard: { writeText: async() => true },
+    sendChannel: () => {},
+    onEvent: () => {}
+  } satisfies TestPlatform)
 })
 
 vi.mock('@/services/notification', () => ({

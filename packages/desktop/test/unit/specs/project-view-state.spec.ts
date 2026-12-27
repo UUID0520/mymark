@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { WorkspaceDescriptor } from '../../../src/shared/types/applicationState'
 const { listeners } = vi.hoisted(() => {
-  Object.assign(window, {
+  window.__MT_TEST_PLATFORM__ = {
     path: { sep: '/' },
-    desktop: { ipcRenderer: { send: () => {}, on: () => {} } }
-  })
+    sendChannel: () => {},
+    onEvent: () => {}
+  }
   return { listeners: new Map<string, (...args: unknown[]) => void>() }
 })
 vi.mock('@/services/notification', () => ({ default: { notify: vi.fn() } }))
@@ -21,15 +22,11 @@ const workspace: WorkspaceDescriptor = {
   ]
 }
 beforeEach(() => {
-  Object.assign(window, {
+  window.__MT_TEST_PLATFORM__ = {
     path,
-    desktop: {
-      ipcRenderer: {
-        send: vi.fn(),
-        on: (name: string, listener: (...args: unknown[]) => void) => listeners.set(name, listener)
-      }
-    }
-  })
+    sendChannel: vi.fn(),
+    onEvent: (name: string, listener: (...args: unknown[]) => void) => listeners.set(name, listener)
+  }
   setActivePinia(createPinia())
   listeners.clear()
 })

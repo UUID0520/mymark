@@ -1,15 +1,10 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 
-// The export wrapper reaches `window.path` / `window.DIRNAME` through the
-// preload bridge; stub them before the hoisted imports run (mirrors
-// exportHtml.spec.ts).
 vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: { path?: { sep: string }; DIRNAME?: string }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/' }
-  w.window.DIRNAME = '/docs'
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: { sep: '/' }
+  } satisfies TestPlatform)
+  window.DIRNAME = '/docs'
 })
 
 import { readFileSync } from 'node:fs'

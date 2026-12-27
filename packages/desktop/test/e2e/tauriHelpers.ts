@@ -524,11 +524,68 @@ export const runPowerShellEncoded = (script: string, timeoutMs: number): Promise
     })
   })
 
+export const chooseWindowsTaskDialog = async(pid: number, label: string): Promise<void> => {
+  const encodedLabel = Buffer.from(label, 'utf8').toString('base64')
+  await runPowerShellEncoded(String.raw`
+    $ProgressPreference = 'SilentlyContinue'
+    $ErrorActionPreference = 'Stop'
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Add-Type -Namespace MtWin32 -Name TaskDialog -MemberDefinition @"
+    public delegate bool Visitor(System.IntPtr hwnd, System.IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool EnumThreadWindows(int threadId, Visitor visitor, System.IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    public static extern int GetClassName(System.IntPtr hwnd, System.Text.StringBuilder name, int maxCount);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool PostMessage(System.IntPtr hwnd, int message, System.IntPtr wParam, System.IntPtr lParam);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool IsWindow(System.IntPtr hwnd);
+"@
+    $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedLabel}'))
+    $name = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $text)
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    $visit = [MtWin32.TaskDialog+Visitor]{
+      param($handle, $data)
+      $class = New-Object System.Text.StringBuilder 120
+      [void][MtWin32.TaskDialog]::GetClassName($handle, $class, 120)
+      if ($class.ToString() -eq '#32770') { $script:dialogHandle = $handle }
+      return $true
+    }
+    while ([DateTime]::UtcNow -lt $deadline) {
+      $script:dialogHandle = [IntPtr]::Zero
+      foreach ($thread in (Get-Process -Id ${pid}).Threads) {
+        [void][MtWin32.TaskDialog]::EnumThreadWindows($thread.Id, $visit, [IntPtr]::Zero)
+      }
+      if ($script:dialogHandle -ne [IntPtr]::Zero) {
+        $dialogElement = [System.Windows.Automation.AutomationElement]::FromHandle($script:dialogHandle)
+        $action = $dialogElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $name)
+        if ($null -ne $action) {
+          $id = $action.Current.AutomationId
+          $invoke = $null
+          if ($action.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+            $invoke.Invoke()
+          } elseif ($id -match '^CommandButton_(\d+)$') {
+            $buttonId = [int]$Matches[1]
+            [void][MtWin32.TaskDialog]::PostMessage($script:dialogHandle, 0x0466, [IntPtr]$buttonId, [IntPtr]::Zero)
+          }
+          while ([DateTime]::UtcNow -lt $deadline -and [MtWin32.TaskDialog]::IsWindow($script:dialogHandle)) {
+            Start-Sleep -Milliseconds 100
+          }
+          if (-not [MtWin32.TaskDialog]::IsWindow($script:dialogHandle)) { exit 0 }
+        }
+        $controls = $dialogElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+      }
+      Start-Sleep -Milliseconds 100
+    }
+    throw "MyMark dialog action '$text' was unavailable. Controls: $controls"
+  `, 15_000)
+}
+
 /**
  * Confirms the native Windows IFileSaveDialog (#32770) owned by `pid` using UI Automation.
  * AutomationId "1" is the standard IDOK Save button across all Windows locales.
  */
-export const confirmWindowsSaveDialog = async(pid: number, timeoutMs = 15_000): Promise<void> => {
+export const confirmWindowsSaveDialog = async(pid: number, timeoutMs = 15_000, destination = ''): Promise<void> => {
   if (process.platform !== 'win32' || pid <= 0) return
 
   const script = `
@@ -539,6 +596,8 @@ Add-Type -Namespace MtWin32 -Name NativeDialog -MemberDefinition @"
   public static extern System.IntPtr GetDlgItem(System.IntPtr hDlg, int nIDDlgItem);
   [System.Runtime.InteropServices.DllImport("user32.dll")]
   public static extern bool PostMessage(System.IntPtr hWnd, uint Msg, System.IntPtr wParam, System.IntPtr lParam);
+  [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "SendMessageW")]
+  public static extern System.IntPtr SendTextMessage(System.IntPtr hWnd, uint msg, System.IntPtr wParam, string text);
 "@
 $WM_COMMAND = [uint32]0x0111
 $BM_CLICK = [uint32]0x00F5
@@ -546,6 +605,7 @@ $root = [System.Windows.Automation.AutomationElement]::RootElement
 $pidCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]${pid})
 $classCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')
 $deadline = [DateTime]::UtcNow.AddMilliseconds(${timeoutMs})
+$destination = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(destination).toString('base64')}'))
 
 function Find-SaveDialog {
   $topWindows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $pidCond)
@@ -563,6 +623,18 @@ while ([DateTime]::UtcNow -lt $deadline) {
     $dlgHwnd = [System.IntPtr]$dlg.Current.NativeWindowHandle
     if ($dlgHwnd -ne [System.IntPtr]::Zero) {
       Start-Sleep -Milliseconds 250
+      if ($destination) {
+        $hostCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'FileNameControlHost')
+        $filenameHost = $dlg.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $hostCondition)
+        if ($null -eq $filenameHost) { throw 'Windows Save dialog has no filename control' }
+        $filenameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, '1001')
+        $filename = $filenameHost.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $filenameCondition)
+        if ($null -eq $filename) { throw 'Windows Save dialog has no filename input' }
+        $written = [MtWin32.NativeDialog]::SendTextMessage([IntPtr]$filename.Current.NativeWindowHandle, 0x000C, [IntPtr]::Zero, $destination)
+        if ($written -eq [IntPtr]::Zero) {
+          throw 'Windows Save dialog refused the filename'
+        }
+      }
       for ($attempt = 0; $attempt -lt 4; $attempt++) {
         $okHwnd = [MtWin32.NativeDialog]::GetDlgItem($dlgHwnd, 1)
         if ($okHwnd -ne [System.IntPtr]::Zero) {
@@ -576,6 +648,7 @@ while ([DateTime]::UtcNow -lt $deadline) {
           exit 0
         }
       }
+      if ($destination) { throw 'Windows Save dialog stayed open after submitting the filename' }
       Write-Output 'CONFIRMED'
       exit 0
     }

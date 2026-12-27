@@ -47,19 +47,6 @@ export interface IHtmlBlockState {
     text: string;
 }
 
-/**
- * @deprecated Reference definitions are stored as paragraph state nodes whose
- * `text` is the raw `[label]: url "title"` line (matches marktext's
- * "definition is paragraph text" model). `InlineEngine.collectReferenceDefinitions`
- * regex-scans paragraphs to build the labels Map. This interface is unused
- * across the codebase and exists only for legacy type compatibility; remove
- * in v0.3.
- */
-export interface ILinkReferenceDefinitionState {
-    name: 'link-reference-definition';
-    text: string;
-}
-
 export interface IBlockQuoteState {
     name: 'block-quote';
     meta?: {
@@ -225,7 +212,6 @@ export type TLeafState
         | IThematicBreakState
         | ICodeBlockState
         | IHtmlBlockState
-        | ILinkReferenceDefinitionState
         | IMathBlockState
         | IFrontmatterState
         | IDiagramState
@@ -260,7 +246,6 @@ export const isSetextHeadingState = (s: TState): s is ISetextHeadingState => s.n
 export const isThematicBreakState = (s: TState): s is IThematicBreakState => s.name === 'thematic-break';
 export const isCodeBlockState = (s: TState): s is ICodeBlockState => s.name === 'code-block';
 export const isHtmlBlockState = (s: TState): s is IHtmlBlockState => s.name === 'html-block';
-export const isLinkReferenceDefinitionState = (s: TState): s is ILinkReferenceDefinitionState => s.name === 'link-reference-definition';
 export const isMathBlockState = (s: TState): s is IMathBlockState => s.name === 'math-block';
 export const isFrontmatterState = (s: TState): s is IFrontmatterState => s.name === 'frontmatter';
 export const isDiagramState = (s: TState): s is IDiagramState => s.name === 'diagram';

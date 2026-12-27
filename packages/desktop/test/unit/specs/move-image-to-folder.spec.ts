@@ -3,35 +3,29 @@ import os from 'os'
 import path from 'pathe'
 import { moveImageToFolder } from '@/util/fileSystem'
 
-// moveImageToFolder relies on the preload contextBridge surface (window.path,
-// window.fileUtils). Stub them with pathe (matching preload) and in-memory fakes
-// so the relative-path persistence logic can be exercised (real window.crypto
-// hashes a pasted File; a path is hashed and copied by the main process).
+// Pasted Files are hashed in the renderer. The host hashes images read from disk.
 const copyWithContentHash = vi.fn((_src: string, outputDir: string) =>
   Promise.resolve(path.join(outputDir, 'content-hash.png'))
 )
 const writeFile = vi.fn(() => Promise.resolve())
 
-const win = window as unknown as {
-  path: typeof path
-  fileUtils: Record<string, unknown>
-}
-
 beforeEach(() => {
   copyWithContentHash.mockClear()
   writeFile.mockClear()
-  win.path = path
-  win.fileUtils = {
-    ensureDir: vi.fn(() => Promise.resolve()),
-    isImageFile: vi.fn(() => Promise.resolve(true)),
-    // Models a case-insensitive filesystem (Windows, default macOS), where the
-    // real helper's stat check finds both spellings to be one file.
-    isSamePathSync: vi.fn(
-      (a: string, b: string) => path.normalize(a).toLowerCase() === path.normalize(b).toLowerCase()
-    ),
-    copyWithContentHash,
-    writeFile
-  }
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: path,
+    fileUtils: {
+      ensureDir: vi.fn(() => Promise.resolve()),
+      isImageFile: vi.fn(() => Promise.resolve(true)),
+      // Models a case-insensitive filesystem (Windows, default macOS), where the
+      // real helper's stat check finds both spellings to be one file.
+      isSamePathSync: vi.fn(
+        (a: string, b: string) => path.normalize(a).toLowerCase() === path.normalize(b).toLowerCase()
+      ),
+      copyWithContentHash,
+      writeFile
+    }
+  } satisfies TestPlatform)
 })
 
 describe('moveImageToFolder relative-directory persistence', () => {

@@ -2,37 +2,26 @@ import path from 'node:path'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      marktext?: { env?: { windowId?: number } }
-      path?: {
-        sep: string
-        normalize: (p: string) => string
-        basename: (p: string) => string
-        dirname: (p: string) => string
-        isAbsolute: (p: string) => boolean
-        relative: (from: string, to: string) => string
-      }
-      fileUtils?: { hasMarkdownExtension: (n: string) => boolean; pathExists: (p: string) => Promise<boolean> }
-      desktop?: { ipcRenderer: { send: (...a: unknown[]) => void; on: (...a: unknown[]) => void } }
-    }
-  }
-  w.window ??= {}
-  w.window.marktext ??= { env: { windowId: 1 } }
-  w.window.path ??= {
-    sep: '/',
-    normalize: (p) => p,
-    basename: (p) => p.split('/').pop() ?? p,
-    dirname: (p) => p.split('/').slice(0, -1).join('/') || '/',
-    isAbsolute: (p) => p.startsWith('/'),
-    relative: (from, to) => to.slice(from.length + 1)
-  }
-  w.window.fileUtils ??= {
-    hasMarkdownExtension: (n) => n.endsWith('.md'),
-    pathExists: () => Promise.resolve(false)
-  }
-  w.window.desktop ??= { ipcRenderer: { send: () => {}, on: () => {} } }
+const testPlatform = vi.hoisted(() => {
+  window.marktext ??= { env: { windowId: 1 } }
+  const platform = {
+    path: {
+      sep: '/',
+      normalize: (p) => p,
+      basename: (p) => p.split('/').pop() ?? p,
+      dirname: (p) => p.split('/').slice(0, -1).join('/') || '/',
+      isAbsolute: (p) => p.startsWith('/'),
+      relative: (from, to) => to.slice(from.length + 1)
+    },
+    fileUtils: {
+      hasMarkdownExtension: (n) => n.endsWith('.md'),
+      pathExists: () => Promise.resolve(false)
+    },
+    sendChannel: () => {},
+    onEvent: () => {}
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 
 vi.mock('@/services/notification', () => ({
@@ -44,7 +33,7 @@ import { useProjectStore } from '@/store/project'
 describe('replacing project roots resets sidebar state', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    window.path.relative = path.posix.relative
+    testPlatform.path.relative = path.posix.relative
   })
 
   it('drops the previous project selection and input caches', () => {

@@ -1,6 +1,6 @@
 [package]
 name = "mymark"
-version = "0.0.2-dev"
+version = "0.0.3-dev"
 description = "MyMark - A simple and elegant markdown editor built with Tauri"
 authors = ["MyMark"]
 license = "MIT"
@@ -58,20 +58,33 @@ pulldown-cmark = { version = "0.13", default-features = false }
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSWindow", "objc2-core-foundation"
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
-  "NSDictionary", "NSGeometry", "NSObject", "NSString", "NSURL"
+  "NSData", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSObject", "NSString", "NSURL"
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFData", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+  "CGBitmapContext", "CGColorSpace", "CGContext", "CGDataProvider", "CGImage", "CGPDFDocument", "CGPDFPage"
 ] }
 objc2-pdf-kit = { version = "0.3", default-features = false, features = [
   "PDFAnnotation", "PDFAnnotationUtilities", "PDFDestination", "PDFDocument", "PDFOutline", "PDFPage"
 ] }
 objc2-web-kit = { version = "0.3", default-features = false, features = [
-  "WKWebView", "objc2-app-kit"
+  "WKContentWorld", "WKFrameInfo", "WKPDFConfiguration", "WKWebView", "block2", "objc2-app-kit", "objc2-core-foundation"
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+javascriptcore-rs = "2"
+webkit2gtk = { version = "3", features = ["v2_40"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
@@ -79,6 +92,7 @@ windows = { version = "0.62", features = [
   "Win32_Globalization",
   "Win32_Graphics_DirectWrite",
   "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_DataExchange",
   "Win32_System_Memory",

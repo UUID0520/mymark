@@ -11,6 +11,7 @@
 
 import type { Muya } from '@muyajs/core'
 import { escapeHTML, MarkdownToHtml } from '@muyajs/core'
+import { restoreHtmlFileUrls } from '@/platform/assets'
 import { sanitize, EXPORT_DOMPURIFY_CONFIG } from './dompurify'
 import { resolveLocalLinkHref } from './resolveLinkHref'
 import { getHtmlToc, type HtmlTocOptions } from './pdf'
@@ -233,10 +234,8 @@ export const exportStyledHTML = async(
   const articleMatch = /<article class="markdown-body">([\s\S]*)<\/article>/.exec(fullDoc)
   let article = articleMatch ? articleMatch[1] : fullDoc
 
-  // The engine already resolved local images to file:// URLs while sanitizing.
-  // Do the same for relative local links so they still resolve after the
-  // document is moved out of the source folder (#1688).
-  article = rewriteAnchorHrefs(article)
+  // Saved HTML must resolve outside the WebView, where its asset protocol is unavailable.
+  article = rewriteAnchorHrefs(restoreHtmlFileUrls(article))
 
   article = injectHtmlToc(article, toc)
   if (!includeStyles && !showFrontMatter) {

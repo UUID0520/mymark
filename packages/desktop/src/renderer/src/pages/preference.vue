@@ -29,8 +29,7 @@ import SideBar from '@/prefComponents/sideBar/index.vue'
 import WebContextMenu from '@/components/webMenu/WebContextMenu.vue'
 import { addThemeStyle, addCustomStyle } from '@/util/theme'
 import { useSettingLocation } from '@/prefComponents/settingLocation'
-import { DEFAULT_STYLE } from '@/config'
-import { bootInfo, isOsx as isMac, onEvent, sendChannel, webFrame } from '@/platform'
+import { isOsx as isMac, webFrame } from '@/platform'
 
 useSettingLocation()
 const preferencesStore = usePreferencesStore()
@@ -64,29 +63,10 @@ onUnmounted(() => {
 })
 
 onMounted(() => {
-  const bootPreferences = (bootInfo as { preferences?: Record<string, unknown> }).preferences
-  const bootUserData = (bootInfo as { userData?: Record<string, unknown> }).userData
-  if (bootPreferences) {
-    preferencesStore.SET_USER_PREFERENCE(bootPreferences)
-    if (bootUserData) {
-      preferencesStore.SET_USER_PREFERENCE(bootUserData)
-    } else {
-      sendChannel('mt::ask-for-user-data')
-    }
-    stopUserPreferenceListener = onEvent('mt::user-preference', (_e, preferences) => {
-      if (preferences && typeof preferences === 'object') {
-        preferencesStore.SET_USER_PREFERENCE(preferences as Record<string, unknown>)
-      }
-    })
-  } else {
-    preferencesStore.ASK_FOR_USER_PREFERENCE()
-  }
+  stopUserPreferenceListener = preferencesStore.LISTEN_FOR_USER_PREFERENCES()
 
   nextTick(() => {
-    const state = window.marktext?.initialState ?? DEFAULT_STYLE
-    const initialTheme =
-      (bootPreferences?.theme as string | undefined) ?? state.theme ?? DEFAULT_STYLE.theme
-    addThemeStyle(initialTheme)
+    addThemeStyle(theme.value)
     if (customCss.value) {
       addCustomStyle({ customCss: customCss.value })
     }

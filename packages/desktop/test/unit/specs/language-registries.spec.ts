@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'fs'
 import path from 'path'
-import { getSupportedLanguages } from '../../../src/common/i18n'
 import { getLanguageOptions } from '../../../src/renderer/src/prefComponents/general/config'
 import { MUYA_LOCALES } from '../../../src/renderer/src/util/muyaLocale'
 
@@ -19,18 +18,14 @@ const LOCALES_DIR = path.join(DESKTOP_ROOT, 'static/locales')
 const localeFileTags = (): string[] =>
   fs
     .readdirSync(LOCALES_DIR)
-    .filter(f => f.endsWith('.json') && !f.endsWith('.min.json'))
+    .filter(f => f.endsWith('.json'))
     .map(f => f.replace('.json', ''))
 
 describe('language registries agree', () => {
-  const supported = getSupportedLanguages()
+  const supported = localeFileTags()
 
   it('has a non-empty set of supported languages to check', () => {
     expect(supported.length).toBeGreaterThan(0)
-  })
-
-  it('ships a locale file for every supported language (static/locales/<tag>.json)', () => {
-    expect([...localeFileTags()].sort()).toEqual([...supported].sort())
   })
 
   it('offers every supported language in Preferences (prefComponents/general/config.ts)', () => {

@@ -2,10 +2,12 @@ import { expect, test } from '@playwright/test'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   type TauriAppHandle,
+  confirmWindowsSaveDialog,
   createValidPngBuffer,
+  dismissWindowsDialogs,
   getUnexpectedErrors,
   launchTauriApp,
   mtExecuteCommand,
@@ -53,6 +55,7 @@ test.describe('03 — Local images (mtasset), protocol security, binary IPC & cl
 
   test.afterEach(async() => {
     if (app) {
+      if (process.platform === 'win32') await dismissWindowsDialogs(app.pid)
       await app.close()
       app = null
     }
@@ -60,6 +63,47 @@ test.describe('03 — Local images (mtasset), protocol security, binary IPC & cl
       await removeDirWithRetry(tempDir)
       tempDir = ''
     }
+  })
+
+  test('uses typora-root-url for an article in a child directory without changing the image link', async() => {
+    test.skip(process.platform !== 'win32', 'Exercises the desktop WebView2 project')
+    const website = path.join(tempDir, 'site #1 100%')
+    const posts = path.join(website, 'posts')
+    const staticDir = path.join(website, 'static')
+    fs.mkdirSync(posts, { recursive: true })
+    fs.mkdirSync(staticDir, { recursive: true })
+    const imagePath = path.join(staticDir, '产品 图#1%.png')
+    fs.writeFileSync(imagePath, createValidPngBuffer(18, 12))
+    const doc = path.join(posts, 'article.md')
+    const markdown = '---\ntypora-root-url: ..\n---\n\n# Site article\n\n![Site logo](/static/产品%20图%231%25.png)\n'
+    fs.writeFileSync(doc, markdown)
+
+    app = await launchTauriApp({ args: [doc], preferences: { language: 'en' } })
+    const { page } = app
+    const logo = page.locator('.mu-editor img[alt="Site logo"]')
+    await expect(logo).toHaveJSProperty('naturalWidth', 18)
+    await expect(logo).toHaveJSProperty('naturalHeight', 12)
+    const displayedPath = await logo.evaluate((img: HTMLImageElement) => new URL(img.src).searchParams.get('path'))
+    expect(path.normalize(displayedPath ?? '')).toBe(imagePath)
+
+    await mtExecuteCommand(page, 'file.save')
+    await expect.poll(() => fs.readFileSync(doc, 'utf8')).toBe(markdown)
+
+    await mtExecuteCommand(page, 'file.export-html')
+    const exportButton = page.locator('.print-settings-dialog .button-primary')
+    await expect(exportButton).toBeVisible()
+    const confirm = confirmWindowsSaveDialog(app.pid, 20_000)
+    await exportButton.click()
+    await confirm
+
+    const htmlPath = path.join(posts, 'article.html')
+    await expect.poll(() => fs.existsSync(htmlPath), { timeout: 20_000 }).toBe(true)
+    const html = fs.readFileSync(htmlPath, 'utf8')
+    const exported = await page.evaluate((source) => new DOMParser().parseFromString(source, 'text/html')
+      .querySelector('img[alt="Site logo"]')?.getAttribute('src'), html)
+    expect(exported).toMatch(/^file:\/\//)
+    expect(fileURLToPath(exported ?? '')).toBe(imagePath)
+    expect(fs.readFileSync(doc, 'utf8')).toBe(markdown)
   })
 
   test('loads special-char images via mtasset, blocks .env with 403, verifies binary commands & paste', async() => {
@@ -241,6 +285,8 @@ test.describe('03 — Local images (mtasset), protocol security, binary IPC & cl
   test('copies an image to the document folder and preserves the global folder for other tabs', async() => {
     test.skip(process.platform !== 'win32', 'Exercises the desktop WebView2 project')
     const input = path.join(tempDir, 'assets', 'plain.png')
+    const notesDir = path.join(tempDir, 'notes')
+    fs.mkdirSync(notesDir)
     const cases = [
       {
         title: 'Tutorial',
@@ -250,8 +296,8 @@ test.describe('03 — Local images (mtasset), protocol security, binary IPC & cl
       },
       {
         title: 'Notes',
-        doc: path.join(tempDir, 'notes.md'),
-        folder: 'global-images',
+        doc: path.join(notesDir, 'notes.md'),
+        folder: 'assets',
         markdown: '# Notes\n\n![]()\n'
       }
     ]
@@ -262,8 +308,7 @@ test.describe('03 — Local images (mtasset), protocol security, binary IPC & cl
       preferences: {
         language: 'en',
         imageInsertAction: 'folder',
-        imagePreferRelativeDirectory: true,
-        imageRelativeDirectoryName: 'global-images'
+        imagePreferRelativeDirectory: true
       }
     })
     const { page } = app
@@ -278,7 +323,7 @@ test.describe('03 — Local images (mtasset), protocol security, binary IPC & cl
       await tool.getByRole('button', { name: 'Embed Image' }).click()
       await expect(editor.locator('.mu-image-container img')).toHaveJSProperty('naturalWidth', 16)
 
-      const destination = path.join(tempDir, entry.folder)
+      const destination = path.join(path.dirname(entry.doc), entry.folder)
       // The atomic hash copy writes a `.tmp*` file before persisting the final name.
       const listFinalFiles = (): string[] =>
         fs.readdirSync(destination).filter((name) => !name.startsWith('.'))

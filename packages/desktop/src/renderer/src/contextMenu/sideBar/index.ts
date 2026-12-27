@@ -1,4 +1,5 @@
 import type { ProjectRoot } from '@shared/types/project'
+import { executeCommand } from '@/platform'
 import {
   SEPARATOR,
   getNewFile,
@@ -14,6 +15,11 @@ import {
 import { t } from '../../i18n'
 import { popupContextMenu, type ContextMenuItem } from '../popupMenu'
 
+const undoFileOperation = (): ContextMenuItem => ({
+  label: t('menu.file.undoFileOperation'),
+  click: () => { void executeCommand('file.undo-file-operation') }
+})
+
 export const showContextMenu = (
   event: { clientX: number; clientY: number },
   hasPathCache: boolean
@@ -28,6 +34,7 @@ export const showContextMenu = (
     SEPARATOR,
     getRENAME(),
     getDELETE(),
+    undoFileOperation(),
     SEPARATOR,
     getCopyPath(),
     getShowInFolder()
@@ -62,6 +69,7 @@ export const showRootContextMenu = (
       { ...getPASTE(), enabled: hasClipboard },
       SEPARATOR,
       { label: t('sideBar.tree.refreshFolder'), click: reload },
+      undoFileOperation(),
       SEPARATOR
     )
   } else if (status === 'unavailable') {

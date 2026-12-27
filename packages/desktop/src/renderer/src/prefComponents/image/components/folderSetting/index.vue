@@ -43,13 +43,12 @@
           :options="imageRelativeDirectoryBaseOptions"
           :on-change="(value) => onSelectChange('imageRelativeDirectoryBase', value)"
         />
-        <text-box
+        <CurSelect
           id="setting-imageRelativeDirectoryName"
           :description="preferenceLabel('imageRelativeDirectoryName')"
-          :input="imageRelativeDirectoryName"
+          :value="imageRelativeDirectoryName"
           :disable="!imagePreferRelativeDirectory"
-          :regex-validator="/^(?:$|(?![a-zA-Z]:)[^\/\\].*$)/"
-          :default-value="relativeDirectoryNamePlaceholder"
+          :options="imageRelativeDirectoryNameOptions"
           :on-change="(value) => onSelectChange('imageRelativeDirectoryName', value)"
         />
         <div class="footnote">
@@ -66,6 +65,7 @@ import { preferenceLabel } from '@/prefComponents/registry'
 import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
+import { ImageRelativeDirectoryName } from '@shared/types/preferences'
 import { usePreferencesStore } from '@/store/preferences'
 import type { PreferencesState } from '@/store/preferences'
 import Bool from '@/prefComponents/common/bool/index.vue'
@@ -96,9 +96,8 @@ const imageRelativeDirectoryBaseOptions = computed<PrefSelectOption<string>[]>((
     value: 'folder'
   }
 ])
-const relativeDirectoryNamePlaceholder = computed<string>(
-  () => preferenceStore.imageRelativeDirectoryName || 'assets'
-)
+const imageRelativeDirectoryNameOptions = Object.values(ImageRelativeDirectoryName)
+  .map((value) => ({ label: value, value }))
 
 const openImageFolder = (): void => {
   void shellAPI.openPath(imageFolderPath.value)

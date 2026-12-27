@@ -4,6 +4,7 @@ import { isWysiwygEditCommand } from 'common/commands/wysiwyg'
 import type { TTableEditAction } from '@muyajs/core'
 import bus from '@/bus'
 import { openWebMenu } from '@/components/webMenu/menuStore'
+import { fileLinkDropTarget, insertFileLinks } from '@/services/fileLinkDrop'
 import { installAssetHook } from './assets'
 import { fileUtils } from './fs'
 import {
@@ -11,7 +12,6 @@ import {
   getEditorContextMenuTemplate,
   invokeChannel,
   onEvent,
-  onKeybindingsSaved,
   sendChannel
 } from './ipc'
 import { bootInfo, isTauriRuntime, platform } from './runtime'
@@ -38,7 +38,7 @@ const NO_DRAG_SELECTOR =
   '[data-tauri-no-drag], .title-no-drag, button, a, input, select, textarea, [role="button"], .filename.isOsx'
 
 const MUYA_OBJECT_SELECTION_SELECTOR =
-  '.mu-image-selected, .ag-image-selected, .ag-image-marked-text, .mu-image-container.mu-active'
+  '.mu-image-selected, .mu-image-container.mu-active'
 
 let runtimeInstalled = false
 let nativeImageDropHandler: NativeImageDropHandler | null = null
@@ -108,8 +108,7 @@ const setupKeyboardShortcuts = async(): Promise<void> => {
 
   let compiledShortcuts: CompiledShortcut[] = []
 
-  const applyKeybindings = (bindings: Readonly<Record<string, string>> | null | undefined): void => {
-    if (!bindings || typeof bindings !== 'object') return
+  const applyKeybindings = (bindings: Readonly<Record<string, string>>): void => {
     const next: CompiledShortcut[] = []
     for (const [commandId, accelerator] of Object.entries(bindings)) {
       if (!accelerator || accelerator.length === 0) continue
@@ -128,36 +127,9 @@ const setupKeyboardShortcuts = async(): Promise<void> => {
   if (bootInfo.keyboardInfo) {
     setKeyboardLayout(bootInfo.keyboardInfo.layout, bootInfo.keyboardInfo.keymap)
   }
-  if (bootInfo.keybindings) {
-    applyKeybindings(bootInfo.keybindings)
-  }
-
-  const refreshKeybindings = async(): Promise<void> => {
-    try {
-      const allKeys = await invokeChannel('mt::keybinding-get-all-keys')
-      if (allKeys && typeof allKeys === 'object') {
-        applyKeybindings(allKeys)
-        return
-      }
-    } catch {
-      // Fall back to the legacy request-keybindings push channel.
-    }
-    sendChannel('mt::request-keybindings')
-  }
-
-  onKeybindingsSaved(() => {
-    void refreshKeybindings()
-  })
-
-  onEvent('mt::keybindings-response', (_e, map) => {
+  applyKeybindings(bootInfo.keybindings ?? {})
+  onEvent('mt::keybindings-changed', (_e, map) => {
     applyKeybindings(map)
-  })
-  onEvent('mt::keybinding-updated', (_e, map) => {
-    if (map && typeof map === 'object') {
-      applyKeybindings(map)
-    } else {
-      void refreshKeybindings()
-    }
   })
 
   if (!bootInfo.keyboardInfo) {
@@ -167,10 +139,6 @@ const setupKeyboardShortcuts = async(): Promise<void> => {
       })
       .catch(() => {})
   }
-  if (!bootInfo.keybindings) {
-    void refreshKeybindings()
-  }
-
   window.addEventListener(
     'keydown',
     (event: KeyboardEvent) => {
@@ -306,7 +274,7 @@ const setupEditorContextMenu = (): void => {
 
     const hasImageTarget =
       target.tagName === 'IMG' ||
-      Boolean(target.closest('.mu-image-container, .mu-image-selected, .ag-image-marked-text'))
+      Boolean(target.closest('.mu-image-container, .mu-image-selected'))
     const hasObjectSelection =
       hasImageTarget || Boolean(muEditor.querySelector(MUYA_OBJECT_SELECTION_SELECTOR))
     const selectionText = window.getSelection()?.toString() ?? ''
@@ -371,23 +339,23 @@ const setupNativeFileDrop = (): void => {
     const x = typeof drop?.x === 'number' ? drop.x : -1
     const y = typeof drop?.y === 'number' ? drop.y : -1
     const targetEl = x >= 0 && y >= 0 ? document.elementFromPoint(x, y) : null
-    const muEditor = targetEl?.closest('.mu-editor')
-    const inEditableMuyaEditor =
-      Boolean(muEditor) &&
-      muEditor?.getAttribute('contenteditable') === 'true' &&
-      !targetEl?.closest('.el-overlay, .import-dialog')
+    const linkTarget = fileLinkDropTarget(targetEl)
 
     void (async() => {
       const handler = nativeImageDropHandler
-      if (inEditableMuyaEditor && handler) {
+      if (linkTarget?.mode === 'wysiwyg' && handler) {
         const imageChecks = await Promise.all(paths.map((p) => fileUtils.isImageFile(p)))
         const allImages = imageChecks.length > 0 && imageChecks.every(Boolean)
         if (allImages) {
-          await handler(paths)
+          const currentTarget = fileLinkDropTarget(document.elementFromPoint(x, y))
+          if (currentTarget?.documentId === linkTarget.documentId && currentTarget.mode === 'wysiwyg') {
+            await handler(paths)
+          }
           return
         }
       }
-      sendChannel('mt::window::drop', paths)
+      if (linkTarget) insertFileLinks(linkTarget, paths, x, y)
+      else sendChannel('mt::window::drop', paths)
     })().catch((err) => {
       console.error('Failed to handle native file drop:', err)
     })

@@ -6,14 +6,9 @@ import {
   isChildOfDirectory,
   isSamePathSync
 } from './path'
-import { getNonTauriWindow, isTauriRuntime } from './runtime'
+import { getTestPlatform, isTauriRuntime } from './runtime'
 
-const getTestFileUtils = (): Partial<FileUtilsAPI> | undefined => {
-  const testWin = getNonTauriWindow()
-  if (!testWin) return undefined
-  const bridge = testWin.__MT_TEST_PLATFORM__?.fileUtils as Partial<FileUtilsAPI> | undefined
-  return bridge ?? testWin.fileUtils
-}
+const getTestFileUtils = () => getTestPlatform()?.fileUtils
 
 export const fileUtils: FileUtilsAPI = {
   isFile: (p: string) => {

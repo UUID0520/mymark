@@ -1,12 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
-// `theme.ts` transitively imports `@/config`, whose first line reads
-// `window.path.sep` at module-load time. Stub the preload `window.path` surface
-// before the dynamic import runs.
 vi.hoisted(() => {
-  const w = globalThis as unknown as { window?: { path?: { sep: string } } }
-  w.window ??= {}
-  w.window.path ??= { sep: '/' }
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: { sep: '/' }
+  } satisfies TestPlatform)
 })
 
 // `theme.ts` reads `isLinux` from `./util/index` (same module as `@/util`) at

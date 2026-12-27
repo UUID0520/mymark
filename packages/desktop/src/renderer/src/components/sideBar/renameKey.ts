@@ -15,7 +15,7 @@ export interface RenameKeyContext {
   editableTarget: boolean
 }
 
-export const isRenameShortcut = (key: string): boolean => key === 'F2' || key === 'Enter'
+export const isRenameShortcut = (key: string): boolean => key === 'F2'
 
 export const shouldRenameSelection = (context: RenameKeyContext): boolean => {
   const {

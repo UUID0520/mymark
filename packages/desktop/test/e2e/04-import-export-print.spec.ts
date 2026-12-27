@@ -44,6 +44,8 @@ test.describe('04 — HTML export, native WebView2 PDF export, Pandoc import & p
       '',
       'Rich document body with **bold** and *italic* formatting.',
       '',
+      '## Export Verification Section',
+      '',
       '| Item | Value |',
       '| :--- | ---: |',
       '| Alpha | 100 |',
@@ -74,7 +76,7 @@ test.describe('04 — HTML export, native WebView2 PDF export, Pandoc import & p
     }
   })
 
-  test('exports styled HTML and PDF via WebView2 PrintToPdf, imports via Pandoc if installed, and preserves print DOM', async() => {
+  test('exports styled HTML and PDF outlines, imports via Pandoc if installed, and preserves print DOM', async() => {
     const docPath = path.join(tempDir, 'exported.md')
     const htmlOutPath = path.join(tempDir, 'exported.html')
     const pdfOutPath = path.join(tempDir, 'exported.pdf')
@@ -116,7 +118,7 @@ test.describe('04 — HTML export, native WebView2 PDF export, Pandoc import & p
     expect(htmlText).toContain('Export Verification Heading')
     expect(htmlText).toContain('<table')
 
-    // 2. PDF Export via real WebView2 PrintToPdf with A4 pageSize and custom top margin.
+    // An A4 export exercises pagination with the user's top margin.
     await mtExecuteCommand(page, 'file.export-file.pdf')
     await expect(exportConfirmBtn).toBeVisible()
     await expect(page.locator('.print-settings-dialog .page-size-select')).toContainText('A4')
@@ -149,12 +151,14 @@ test.describe('04 — HTML export, native WebView2 PDF export, Pandoc import & p
     const pdfBytes = await pollFileBytes(pdfOutPath, 1024, 25_000)
     expect(pdfBytes.length).toBeGreaterThan(1024)
     expect(pdfBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-')
+    expect(pdfBytes.includes(Buffer.from('/Outlines'))).toBe(true)
     await expect(page.locator('article.print-container')).toHaveCount(0)
 
     // 2b. PNG Image Export via WebView2 CDP Page.captureScreenshot (default 1000px * 2x).
     await mtExecuteCommand(page, 'file.export-image')
     await expect(exportConfirmBtn).toBeVisible()
     await expect(page.locator('.print-settings-dialog .image-format-select')).toBeVisible()
+    await expect(exportDialog.locator('.image-quality')).toHaveCount(0)
 
     const pngDialogConfirm = confirmWindowsSaveDialog(app.pid, 20_000)
     await exportConfirmBtn.click()
@@ -168,6 +172,16 @@ test.describe('04 — HTML export, native WebView2 PDF export, Pandoc import & p
     expect(pngHeight).toBeGreaterThan(200)
     await expect(page.locator('article.print-container')).toHaveCount(0)
     await expect(page.locator('body.image-export-active')).toHaveCount(0)
+
+    await mtExecuteCommand(page, 'file.export-image')
+    await exportDialog.locator('.image-format-select .el-select').click()
+    await page.getByRole('option', { name: /JPEG/ }).click()
+    const jpegQuality = exportDialog.locator('.image-quality').getByRole('slider')
+    await expect(jpegQuality).toHaveAttribute('aria-valuenow', '92')
+    await jpegQuality.press('ArrowRight')
+    await expect(jpegQuality).toHaveAttribute('aria-valuenow', '93')
+    await page.keyboard.press('Escape')
+    await expect(exportConfirmBtn).toBeHidden()
 
     // 3. Pandoc Import (when pandoc is installed on the host).
     const cmdExists = await mtInvoke<boolean>(page, 'mt::cmd::exists', ['pandoc'])

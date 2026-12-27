@@ -15,6 +15,8 @@ export interface PreferenceDefinition {
 // IDs are persisted keys where available; auxiliary controls use stable UI IDs.
 export const preferenceDefinitions: Record<string, PreferenceDefinition> = {
   "imageInsertAction": { "category": "images", "label": "preferences.image.defaultBehavior" },
+  "imageRelativePathDotPrefix": { "category": "images", "label": "preferences.image.dotPrefix" },
+  "imageEscapeUrls": { "category": "images", "label": "preferences.image.escapeUrls" },
   "defaultOpenMode": {
     "category": "general",
     "label": "readingMode.defaultMode",
@@ -76,6 +78,14 @@ export const preferenceDefinitions: Record<string, PreferenceDefinition> = {
   "openFilesInPreviewMode": {
     "category": "general",
     "label": "preferences.general.sidebar.openFilesInPreviewMode"
+  },
+  "treeShowHidden": {
+    "category": "general",
+    "label": "preferences.general.sidebar.showHidden"
+  },
+  "treeShowNonMarkdown": {
+    "category": "general",
+    "label": "preferences.general.sidebar.showNonMarkdown"
   },
   "fileSortBy": {
     "category": "general",

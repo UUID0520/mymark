@@ -1,8 +1,8 @@
 import type { HTMLTagToken, ImageToken, Token } from '../inline/model/types';
-import { DATA_URL_REG, IMAGE_EXT_REG, isWin, URL_REG } from '../config/index';
+import { CLASS_NAMES, DATA_URL_REG, IMAGE_EXT_REG, isWin, URL_REG } from '../config/index';
 import { parseInline } from '../inline/parser/lexer';
 import { findContentDOM, getOffsetOfParagraph } from '../selection/dom';
-import { ABSOLUTE_LOCAL_REG, encodeDirnameForUrl, localPathToFileUrl, resolveRelativePath } from './fileUrl';
+import { ABSOLUTE_LOCAL_REG, encodeDirnameForUrl, localPathToFileUrl, resolveRelativePath, resolveSiteImagePath } from './fileUrl';
 import { encodeLinkTitle, escapeLinkAttribute } from './markdownEscape';
 
 export type TSelectableImageToken = ImageToken | (HTMLTagToken & { tag: 'img'; kind?: 'tag' });
@@ -35,7 +35,28 @@ export function getImageInfo(image: HTMLElement): IImageInfo {
     };
 }
 
-export function getImageSrc(src: string) {
+export function getImageTarget(target: Element) {
+    const wrapper = target.closest<HTMLElement>(`.${CLASS_NAMES.MU_INLINE_IMAGE}`);
+    if (wrapper) {
+        const { token } = getImageInfo(wrapper);
+        return { element: wrapper, src: token.attrs.src ?? '', start: token.range.start, raw: token.raw };
+    }
+
+    const sibling = target.tagName === 'IMG' ? target.previousElementSibling : null;
+    const reference = target.closest<HTMLElement>('[data-image-reference]')
+        ?? (sibling instanceof HTMLElement && sibling.hasAttribute('data-image-reference') ? sibling : null);
+    if (!reference)
+        return null;
+    const raw = reference.getAttribute('data-raw');
+    const start = Number(reference.getAttribute('data-image-offset'));
+    if (!raw || !Number.isInteger(start))
+        return null;
+
+    return { element: reference, src: reference.getAttribute('data-image-reference') ?? '', start, raw };
+}
+
+export function getImageSrc(src: string, imageRoot?: string) {
+    src = resolveSiteImagePath(src, imageRoot);
     const imageExtension = IMAGE_EXT_REG.test(src);
     const isFileUrl = /^file:\/\//i.test(src);
     const isUrl = URL_REG.test(src) || (imageExtension && isFileUrl);
@@ -175,9 +196,13 @@ export function encodeImageSrc(src: string): string {
 }
 
 // alt is Markdown source; src and title are decoded attribute values.
-export function imageToMarkdown({ src, alt = '', title = '' }: { src: string; alt?: string; title?: string }): string {
+export function imageToMarkdown({ src, alt = '', title = '' }: { src: string; alt?: string; title?: string }, escapeLocal = true): string {
     const caption = title ? ` "${encodeLinkTitle(title)}"` : '';
-    return `![${alt}](${encodeImageSrc(src)}${caption})`;
+    const local = !URL_REG.test(src) && !/^(?:file:|data:|\/\/)/i.test(src);
+    const destination = !escapeLocal && local && /[ ()]/.test(src)
+        ? `<${escapeLinkAttribute(src.replace(/#/g, '%23'))}>`
+        : encodeImageSrc(src);
+    return `![${alt}](${destination}${caption})`;
 }
 
 export function correctImageSrc(src: string) {

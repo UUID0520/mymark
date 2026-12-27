@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPlatformPath, type PlatformPath } from 'common/filesystem/platformPath'
-import { getDocumentImageFolder } from '@/util/documentImageFolder'
+import { formatLocalImageReference, getDocumentImageFolder, getDocumentImageRoot } from '@/util/documentImageFolder'
 
 // Drive both POSIX and win32 implementations regardless of the host OS running
 // the suite (CI runs on ubuntu-latest and windows-latest).
@@ -25,6 +25,22 @@ pathHolder.current = createPlatformPath(false)
 const pathname = '/notes/tutorial.md'
 const frontMatter = (metadata: string): string =>
   ['---', metadata, '---', '', '# Tutorial'].join('\n')
+
+describe('document image URLs', () => {
+  it('resolves the Typora website root relative to the current document', () => {
+    const markdown = frontMatter('"typora-root-url": "../网站 #1"')
+    expect(getDocumentImageRoot(markdown, pathname)).toBe('/网站 #1')
+    expect(getDocumentImageRoot(markdown, '')).toBeUndefined()
+    expect(getDocumentImageRoot(frontMatter('typora-root-url: ../${filename}'), pathname)).toBe('/tutorial')
+  })
+
+  it('escapes URL delimiters from the filesystem and adds a single relative prefix', () => {
+    expect(formatLocalImageReference('img/产品 图#1%20.png', true)).toBe('./img/产品 图%231%2520.png')
+    expect(formatLocalImageReference('./img/a.png', true)).toBe('./img/a.png')
+    expect(formatLocalImageReference('../img/a.png', true)).toBe('../img/a.png')
+    expect(formatLocalImageReference('/img/a #.png', true, '/website')).toBe('file:///img/a%20%23.png')
+  })
+})
 
 describe('document image folder (POSIX)', () => {
   it('resolves an imported Typora path relative to the document', () => {
@@ -119,6 +135,7 @@ describe('document image folder (Windows)', () => {
 
   it('resolves root-relative folders against the document drive, not the process drive', () => {
     runOnWindows()
+    expect(getDocumentImageRoot(frontMatter('typora-root-url: /website'), winPathname)).toBe('C:\\website')
     expect(
       getDocumentImageFolder(frontMatter('typora-copy-images-to: /images'), winPathname)
     ).toEqual({ kind: 'folder', path: 'C:\\images' })

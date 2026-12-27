@@ -15,8 +15,6 @@ import 'codemirror/lib/codemirror.css'
 import './index.css'
 import 'codemirror/theme/railscasts.css'
 
-// Only the legacy window.CodeMirror handle remains intentionally opaque.
-type CodeMirrorLike = unknown
 type CodeMirrorInstance = CodeMirror.Editor
 type CodeMirrorDoc = CodeMirror.Doc
 // `getCursor()` returns extra runtime flags not present on the typed `Position`.
@@ -39,7 +37,6 @@ loadmode(codeMirror)
 overlayMode(codeMirror)
 multiplexMode(codeMirror)
 registerMarkdownMathMode(codeMirror)
-;(window as unknown as { CodeMirror: CodeMirrorLike }).CodeMirror = codeMirror
 
 const modes: ModeInfoEntry[] = codeMirror.modeInfo
 codeMirror.modeURL = '../../../../node_modules/codemirror/mode/%N/%N.js'

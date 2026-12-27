@@ -1,14 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { PlantumlFetchResult } from '@shared/types/ipc'
+import type { UploadRequest } from '@shared/types/images'
 import { invokeChannel, parseBinaryMimeResponse } from './ipc'
-import { getNonTauriWindow, isTauriRuntime } from './runtime'
+import { getTestPlatform, isTauriRuntime } from './runtime'
 
 export const commandExists: CommandExistsAPI = {
   exists: (name: string) => {
-    const testWin = getNonTauriWindow()
-    const mock =
-      (testWin?.__MT_TEST_PLATFORM__?.commandExists as CommandExistsAPI | undefined)?.exists ??
-      testWin?.commandExists?.exists
+    const mock = getTestPlatform()?.commandExists?.exists
     if (mock) return mock(name)
     return invokeChannel('mt::cmd::exists', name)
   }
@@ -16,21 +14,15 @@ export const commandExists: CommandExistsAPI = {
 
 export const i18nAPI: I18nUtilsAPI = {
   loadTranslations: (language: string) => {
-    const testWin = getNonTauriWindow()
-    const mock =
-      (testWin?.__MT_TEST_PLATFORM__?.i18nAPI as I18nUtilsAPI | undefined)?.loadTranslations ??
-      testWin?.i18nUtils?.loadTranslations
+    const mock = getTestPlatform()?.i18nAPI?.loadTranslations
     if (mock) return mock(language)
     return invokeChannel('mt::i18n::load', language)
   }
 }
 
 export const uploaderAPI: UploaderAPI = {
-  uploadImage: (req: unknown) => {
-    const testWin = getNonTauriWindow()
-    const mock =
-      (testWin?.__MT_TEST_PLATFORM__?.uploaderAPI as UploaderAPI | undefined)?.uploadImage ??
-      testWin?.uploader?.uploadImage
+  uploadImage: (req: UploadRequest) => {
+    const mock = getTestPlatform()?.uploaderAPI?.uploadImage
     if (mock) return mock(req)
     return invokeChannel('mt::uploader::upload', req)
   }
@@ -38,10 +30,7 @@ export const uploaderAPI: UploaderAPI = {
 
 export const fontsAPI: FontsAPI = {
   list: () => {
-    const testWin = getNonTauriWindow()
-    const mock =
-      (testWin?.__MT_TEST_PLATFORM__?.fontsAPI as FontsAPI | undefined)?.list ??
-      testWin?.fonts?.list
+    const mock = getTestPlatform()?.fontsAPI?.list
     if (mock) return mock()
     return invokeChannel('mt::fonts::list')
   }
@@ -53,10 +42,7 @@ export const diagramAPI: DiagramAPI = {
     encoded: string,
     format: 'svg' | 'png'
   ): Promise<PlantumlFetchResult> => {
-    const testWin = getNonTauriWindow()
-    const mock =
-      (testWin?.__MT_TEST_PLATFORM__?.diagramAPI as DiagramAPI | undefined)?.fetchPlantuml ??
-      testWin?.diagram?.fetchPlantuml
+    const mock = getTestPlatform()?.diagramAPI?.fetchPlantuml
     if (mock) return mock(server, encoded, format)
     if (!isTauriRuntime()) {
       return invokeChannel('mt::diagram::fetch-plantuml', server, encoded, format)
@@ -75,10 +61,7 @@ export const diagramAPI: DiagramAPI = {
 }
 
 export const fetchLinkHtml = (url: string): Promise<string> => {
-  const testWin = getNonTauriWindow()
-  const mock =
-    (testWin?.__MT_TEST_PLATFORM__?.fetchLinkHtml as ((u: string) => Promise<string>) | undefined) ??
-    testWin?.desktop?.fetchLinkHtml
+  const mock = getTestPlatform()?.fetchLinkHtml
   if (mock) return mock(url)
   return invokeChannel('mt::link::fetch-html', url)
 }

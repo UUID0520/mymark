@@ -23,6 +23,7 @@ import type {
 } from './files'
 import type { MenuTemplate, MenuPopupPosition } from './menu'
 import type { PandocCommandInfo } from './pandoc'
+import type { ImageOperationRequest, ImageOperationResult, ImagePathCandidate, UploadPreferences, UploadRequest } from './images'
 
 export interface SaveDialogRequest {
   title?: string
@@ -70,18 +71,17 @@ export interface IpcInvokeChannels extends StateIpcInvokeChannels {
   'mt::drafts::save-copy': { args: [key: DraftKey]; ret: string | null }
   'mt::get-recently-used-documents': { args: []; ret: RecentDocument[] }
   'mt::project-remove-root': { args: [key: string]; ret: boolean }
-  'mt::project-retry-root': { args: [key: string]; ret: boolean }
+  'mt::project-retry-root': { args: [key: string, restartLoading?: boolean]; ret: boolean }
   'mt::clipboard::write-text': { args: [text: string]; ret: boolean }
   'mt::set-document-read-only': { args: [tabId: string, readOnly: boolean]; ret: void }
-  'mt::ask-for-image-path': { args: []; ret: string[] }
+  'mt::ask-for-image-path': { args: []; ret: string }
+  'mt::images::operate': { args: [request: ImageOperationRequest]; ret: ImageOperationResult | null }
+  'mt::uploader::test': { args: [preferences: UploadPreferences]; ret: string }
   'mt::ask-for-image-auto-path': {
-    args: [payload: { pathname: string; src: string; currentFile?: unknown }]
-    ret: string[]
+    args: [payload: { pathname: string; src: string }]
+    ret: ImagePathCandidate[]
   }
-  'mt::ask-for-user-preference': { args: []; ret: Record<string, unknown> }
-  'mt::ask-for-user-data': { args: []; ret: Record<string, unknown> }
   'mt::get-current-language': { args: []; ret: string }
-  'mt::boot-info-async': { args: []; ret: BootInfo }
   'mt::clipboard::guess-file-path': { args: []; ret: string | null }
   'mt::clipboard::read-text': { args: []; ret: string }
   'mt::clipboard::read-html': { args: []; ret: string }
@@ -120,7 +120,6 @@ export interface IpcInvokeChannels extends StateIpcInvokeChannels {
   'mt::i18n::is-supported': { args: [lang: string]; ret: boolean }
   'mt::i18n::load': { args: [language: string]; ret: Record<string, unknown> }
   'mt::i18n::supported': { args: []; ret: string[] }
-  'mt::keybinding-get-all-keys': { args: []; ret: Record<string, string> }
   'mt::keybinding-get-keyboard-info': { args: []; ret: KeyboardInfo }
   'mt::keybinding-get-pref-keybindings': {
     args: []
@@ -137,7 +136,7 @@ export interface IpcInvokeChannels extends StateIpcInvokeChannels {
   'mt::spellchecker-remove-word': { args: [word: string]; ret: boolean }
   'mt::spellchecker-set-enabled': { args: [enabled: boolean]; ret: void }
   'mt::spellchecker-switch-language': { args: [language: string]; ret: void }
-  'mt::uploader::upload': { args: [req: unknown]; ret: unknown }
+  'mt::uploader::upload': { args: [req: UploadRequest]; ret: string }
   'mt::win::is-fullscreen': { args: []; ret: boolean }
   'mt::win::is-maximized': { args: []; ret: boolean }
 }
@@ -161,12 +160,7 @@ export interface IpcSendChannels {
   'mt::NEED_UPDATE': [payload?: unknown]
   'mt::add-recently-used-document': [filePath: string]
   'mt::app-try-quit': []
-  'mt::ask-for-image-auto-path': [payload: unknown]
   'mt::ask-for-modify-image-folder-path': [imagePath?: string]
-  'mt::ask-for-open-project-in-sidebar': []
-  'mt::ask-for-user-data': []
-  'mt::ask-for-user-preference': []
-  'mt::check-for-update': []
   'mt::cancel-pending-preview': [requestId: number]
   'mt::cmd-close-window': []
   'mt::cmd-import-file': []
@@ -176,7 +170,6 @@ export interface IpcSendChannels {
   'mt::cmd-toggle-autosave': []
   'mt::editor-selection-changed': [windowId: number, state: unknown]
   'mt::format-link-click': [payload: { data: unknown; dirname: string; readOnly?: boolean }]
-  'mt::get-current-language': []
   'mt::handle-renderer-error': [error: unknown]
   'mt::keybinding-debug-dump-keyboard-info': []
   'mt::make-screenshot': []
@@ -190,7 +183,6 @@ export interface IpcSendChannels {
   'mt::rename': [
     payload: { id: string; pathname: string; newPathname: string; currentFile?: unknown }
   ]
-  'mt::request-keybindings': []
   'mt::set-editor-format-menus-enabled': [windowId: number, enabled: boolean]
   'mt::response-export': [
     payload: {
@@ -226,7 +218,6 @@ export interface IpcSendChannels {
   'mt::window-tab-closed': [pathname: string]
   'mt::window-toggle-always-on-top': []
   'mt::window::drop': [payload: unknown]
-  'screen-capture': [payload: unknown]
   'set-image-folder-path': [path: string]
   'set-user-preference': [partial: unknown]
   'watcher-unwatch-all-by-id': [windowId: number]
@@ -254,7 +245,6 @@ export interface IpcMainEventChannels extends StateIpcMainEvents {
   'mt::cm-copy-as-rich': []
   'mt::cm-insert-paragraph': [direction: 'before' | 'after']
   'mt::cm-paste-as-plain-text': []
-  'mt::current-language': [language: string]
   'mt::editor-ask-file-save': []
   'mt::editor-ask-file-save-as': []
   'mt::editor-close-tab': [tabId?: string]
@@ -268,8 +258,7 @@ export interface IpcMainEventChannels extends StateIpcMainEvents {
   'mt::export-success': [payload: { type: string; filePath: string; linksMedia?: boolean }]
   'mt::export-with-pandoc': [target: string]
   'mt::invalidate-image-cache': []
-  'mt::keybindings-response': [bindings: Readonly<Record<string, string>>]
-  'mt::keybinding-updated': [bindings?: Readonly<Record<string, string>>]
+  'mt::keybindings-changed': [bindings: Readonly<Record<string, string>>]
   'mt::menu::click': [payload: string | { windowId?: number; id?: string; popupId?: string }]
   'mt::menu::closed': [payload?: { windowId?: number; popupId?: string }]
   'mt::show-drafts': []
@@ -303,7 +292,7 @@ export interface IpcMainEventChannels extends StateIpcMainEvents {
   'mt::update-file': [payload: { type: 'add' | 'change' | 'unlink'; change: FileChangeDetail }]
   'mt::update-object-tree': [payload: ProjectTreeEvent]
   'mt::update-object-tree-batch': [payload: ProjectTreeBatchEvent | ProjectTreeEvent[]]
-  'mt::user-preference': [partial: unknown]
+  'mt::user-preference': [partial: Record<string, unknown>]
   'mt::window-active-status': [active: boolean]
   'mt::window-enter-full-screen': []
   'mt::window-leave-full-screen': []
@@ -331,9 +320,7 @@ export interface BootInfo {
     resources: string
     userData: string
     cwd: string
-    ripgrepBinary: string
   }
-  isUpdatable: boolean
   MARKDOWN_INCLUSIONS: string[]
   urlQuery?: string
   windowType?: string

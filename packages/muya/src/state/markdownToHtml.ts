@@ -188,7 +188,7 @@ export class MarkdownToHtml {
         if (footnote)
             html = transformFootnotes(html);
 
-        html = sanitizeExportHtml(html);
+        html = sanitizeExportHtml(html, this._muya?.options.imageRoot?.(this.markdown));
 
         const exportContainer = (this._exportContainer
             = document.createElement('div'));

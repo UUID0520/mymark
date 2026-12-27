@@ -289,13 +289,21 @@ export interface ManagedDocumentPayload {
   markdown: string
   contentRevision: number
   selected: boolean
-  options?: { preview?: boolean; requestId?: number; anchor?: string; cursor?: unknown }
+  options?: { preview?: boolean; requestId?: number; anchor?: string; cursor?: unknown; tabIndex?: number }
   replacedDocumentIds?: DocumentId[]
 }
 
 /** A successful disk save includes its captured text and format, even if newer edits remain. */
 export type ManagedSaveResult =
-  | { status: 'saved'; document: DocumentSnapshot; savedMarkdown: string; savedFormat: SaveFormatState; metadataRevision: number }
+  | {
+    status: 'saved'
+    document: DocumentSnapshot
+    previousMarkdown: string | null
+    savedMarkdown: string
+    savedFormat: SaveFormatState
+    metadataRevision: number
+    contentRevision: number
+  }
   | { status: 'canceled' | 'failed' }
 
 /** Registration failure leaves renderer membership unchanged. */

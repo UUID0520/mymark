@@ -1,13 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
 
-// The renderer SpellChecker reads `isMac` from `@/util` (a top-level import
-// binding) and reaches the host runtime through `window.desktop.ipcRenderer.invoke`.
-// We mock `@/util` per test to flip the platform branch, and stub the
-// `window.desktop` bridge surface the class touches.
-const win = window as unknown as {
-  desktop?: { ipcRenderer: { invoke: Mock } }
-}
-
 const loadSpellChecker = async(isMac: boolean) => {
   vi.resetModules()
   vi.doMock('@/util', () => ({ isMac }))
@@ -19,11 +11,13 @@ describe('renderer SpellChecker.switchLanguage', () => {
 
   beforeEach(() => {
     invoke = vi.fn(() => Promise.resolve(true))
-    win.desktop = { ipcRenderer: { invoke } }
+    Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+      invokeChannel: invoke
+    } satisfies TestPlatform)
   })
 
   afterEach(() => {
-    delete win.desktop
+    delete window.__MT_TEST_PLATFORM__
     vi.doUnmock('@/util')
   })
 

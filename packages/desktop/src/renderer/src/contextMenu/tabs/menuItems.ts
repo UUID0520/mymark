@@ -16,7 +16,6 @@ export const getCloseThis = () => ({
     contextMenu.closeThis(menuItem._tabId)
   }
 })
-
 export const getCloseOthers = () => ({
   label: t('contextMenu.tabs.closeOthers'),
   id: 'closeOtherTabs',
@@ -73,13 +72,3 @@ export const getShowInSideBar = () => ({
     contextMenu.showInSideBar(menuItem._pathname)
   }
 })
-
-// Retained for backward compatibility
-export const CLOSE_THIS = getCloseThis()
-export const CLOSE_OTHERS = getCloseOthers()
-export const CLOSE_SAVED = getCloseSaved()
-export const CLOSE_ALL = getCloseAll()
-export const RENAME = getRENAME()
-export const COPY_PATH = getCopyPath()
-export const SHOW_IN_FOLDER = getShowInFolder()
-export const SHOW_IN_SIDE_BAR = getShowInSideBar()

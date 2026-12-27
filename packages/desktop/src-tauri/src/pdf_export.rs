@@ -1,8 +1,12 @@
 use serde::Deserialize;
 use tauri::WebviewWindow;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod macos_image;
 
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -16,9 +20,6 @@ pub struct PdfExportOptions {
     pub page_margin_bottom: Option<f64>,
     pub page_margin_left: Option<f64>,
     pub page_margin_right: Option<f64>,
-    pub header: Option<serde_json::Value>,
-    pub footer: Option<serde_json::Value>,
-    pub header_footer_styled: Option<bool>,
     #[cfg(target_os = "macos")]
     bookmark_outline: Option<macos::BookmarkOutline>,
 }
@@ -48,32 +49,13 @@ pub fn page_size_inches(opts: &PdfExportOptions) -> (f64, f64) {
     }
 }
 
-/// Computes WebView2 print margins in inches.
-/// MarkText's `pdf.ts` injects `@page { margin: ...mm }` in CSS when exporting
-/// from the renderer, so omitted `page_margin_*` fields default to 0.0 to avoid
-/// doubling margins while explicit `page_margin_*` values (in mm) are honored.
-pub fn margins_inches(opts: &PdfExportOptions, has_native_hf: bool) -> (f64, f64, f64, f64) {
-    let min_hf = if has_native_hf { mm_to_inches(10.0) } else { 0.0 };
-    let top = opts.page_margin_top.map(mm_to_inches).unwrap_or(0.0).max(min_hf);
-    let bottom = opts.page_margin_bottom.map(mm_to_inches).unwrap_or(0.0).max(min_hf);
+/// Omitted margins default to zero because the print stylesheet already declares them.
+pub fn margins_inches(opts: &PdfExportOptions) -> (f64, f64, f64, f64) {
+    let top = opts.page_margin_top.map(mm_to_inches).unwrap_or(0.0);
+    let bottom = opts.page_margin_bottom.map(mm_to_inches).unwrap_or(0.0);
     let left = opts.page_margin_left.map(mm_to_inches).unwrap_or(0.0);
     let right = opts.page_margin_right.map(mm_to_inches).unwrap_or(0.0);
     (top, bottom, left, right)
-}
-
-pub fn format_header_footer_text(part: Option<&serde_json::Value>) -> String {
-    let Some(obj) = part.and_then(|v| v.as_object()) else {
-        return String::new();
-    };
-    if obj.get("type").and_then(|t| t.as_u64()) == Some(0) {
-        return String::new();
-    }
-    let pieces: Vec<&str> = ["left", "center", "right"]
-        .into_iter()
-        .filter_map(|k| obj.get(k).and_then(|v| v.as_str()).map(str::trim))
-        .filter(|s| !s.is_empty())
-        .collect();
-    pieces.join(" | ")
 }
 
 pub async fn export_window_to_pdf(
@@ -83,122 +65,63 @@ pub async fn export_window_to_pdf(
 ) -> Result<(), String> {
     #[cfg(windows)]
     {
-        use std::sync::{Arc, Mutex};
-        use crate::lock_unpoisoned;
+        use base64::engine::general_purpose::STANDARD;
+        use base64::Engine;
+        use serde_json::json;
 
-        let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
-        let out_path = output_path.to_string();
         let (width_in, height_in) = page_size_inches(&opts);
-        let is_landscape = opts.is_landscape;
+        let (top_in, bottom_in, left_in, right_in) = margins_inches(&opts);
+        if width_in <= left_in + right_in || height_in <= top_in + bottom_in {
+            return Err("PDF page margins leave no room for content".into());
+        }
 
-        let has_hf = opts
-            .header
-            .as_ref()
-            .and_then(|h| h.get("type").and_then(|t| t.as_u64()))
-            .unwrap_or(0)
-            != 0
-            || opts
-                .footer
-                .as_ref()
-                .and_then(|f| f.get("type").and_then(|t| t.as_u64()))
-                .unwrap_or(0)
-                != 0;
-        let (top_in, bottom_in, left_in, right_in) = margins_inches(&opts, has_hf);
-        let header_title = format_header_footer_text(opts.header.as_ref());
-        let footer_text = format_header_footer_text(opts.footer.as_ref());
-
-        window
-            .with_webview(move |webview| {
-                use webview2_com::Microsoft::Web::WebView2::Win32::{
-                    ICoreWebView2Environment6, ICoreWebView2PrintSettings, ICoreWebView2_7,
-                    COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE,
-                    COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
-                };
-                use webview2_com::PrintToPdfCompletedHandler;
-                use windows::core::{Interface, HSTRING};
-
-                let sender = Arc::new(Mutex::new(Some(tx)));
-                let cb_sender = sender.clone();
-                let result: Result<(), String> = (|| {
-                    let controller = webview.controller();
-                    let core = unsafe { controller.CoreWebView2() }.map_err(|e| e.to_string())?;
-                    let core7: ICoreWebView2_7 = core.cast().map_err(|e| e.to_string())?;
-                    let env: ICoreWebView2Environment6 = webview
-                        .environment()
-                        .cast()
-                        .map_err(|e| e.to_string())?;
-                    let settings: ICoreWebView2PrintSettings =
-                        unsafe { env.CreatePrintSettings() }.map_err(|e| e.to_string())?;
-
-                    unsafe {
-                        settings
-                            .SetShouldPrintBackgrounds(true)
-                            .map_err(|e| e.to_string())?;
-                        settings
-                            .SetShouldPrintHeaderAndFooter(has_hf)
-                            .map_err(|e| e.to_string())?;
-                        if !header_title.is_empty() {
-                            let h = HSTRING::from(header_title.as_str());
-                            let _ = settings.SetHeaderTitle(&h);
-                        }
-                        if !footer_text.is_empty() {
-                            let f = HSTRING::from(footer_text.as_str());
-                            let _ = settings.SetFooterUri(&f);
-                        }
-                        settings
-                            .SetOrientation(if is_landscape {
-                                COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE
-                            } else {
-                                COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT
-                            })
-                            .map_err(|e| e.to_string())?;
-                        settings.SetPageWidth(width_in).map_err(|e| e.to_string())?;
-                        settings.SetPageHeight(height_in).map_err(|e| e.to_string())?;
-                        settings.SetMarginTop(top_in).map_err(|e| e.to_string())?;
-                        settings
-                            .SetMarginBottom(bottom_in)
-                            .map_err(|e| e.to_string())?;
-                        settings.SetMarginLeft(left_in).map_err(|e| e.to_string())?;
-                        settings
-                            .SetMarginRight(right_in)
-                            .map_err(|e| e.to_string())?;
-                    }
-
-                    let path_h = HSTRING::from(out_path.as_str());
-                    let handler = PrintToPdfCompletedHandler::create(Box::new(move |hr, ok| {
-                        if let Some(ch) = lock_unpoisoned(&cb_sender).take() {
-                            if hr.is_ok() && ok {
-                                let _ = ch.send(Ok(()));
-                            } else {
-                                let _ = ch.send(Err(format!("PrintToPdf failed: {:?}", hr)));
-                            }
-                        }
-                        Ok(())
-                    }));
-                    unsafe { core7.PrintToPdf(&path_h, &settings, &handler) }
-                        .map_err(|e| e.to_string())?;
-                    Ok(())
-                })();
-
-                if let Err(err) = result {
-                    if let Some(ch) = lock_unpoisoned(&sender).take() {
-                        let _ = ch.send(Err(err));
-                    }
-                }
-            })
-            .map_err(|e| e.to_string())?;
-
-        rx.await.map_err(|_| "PrintToPdf channel dropped".to_string())?
+        // Chromium can attach headings to their final print locations while it paginates.
+        let pdf = call_cdp_method(
+            window,
+            "Page.printToPDF",
+            json!({
+                "paperWidth": width_in,
+                "paperHeight": height_in,
+                "marginTop": top_in,
+                "marginBottom": bottom_in,
+                "marginLeft": left_in,
+                "marginRight": right_in,
+                "printBackground": true,
+                "generateTaggedPDF": true,
+                "generateDocumentOutline": true
+            }),
+        )
+        .await?;
+        let encoded = pdf
+            .get("data")
+            .and_then(|data| data.as_str())
+            .filter(|data| !data.is_empty())
+            .ok_or("WebView2 returned empty PDF data")?;
+        let bytes = STANDARD
+            .decode(encoded)
+            .map_err(|error| error.to_string())?;
+        write_export_bytes(output_path, bytes).await
     }
     #[cfg(target_os = "macos")]
     {
         macos::export_pdf(window, output_path, opts).await
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::export_pdf(window, output_path, opts).await
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = (window, output_path, opts);
-        Err("PDF export requires WebView2 on Windows or native print fallback".into())
+        Err("Direct PDF export is unavailable on this platform".into())
     }
+}
+
+async fn write_export_bytes(path: &str, bytes: Vec<u8>) -> Result<(), String> {
+    let path = path.to_string();
+    tokio::task::spawn_blocking(move || crate::filesystem::atomic_write_bytes(&path, &bytes))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -220,6 +143,7 @@ pub struct NormalizedImageExportParams {
 }
 
 const MAX_CAPTURE_DIMENSION_PX: f64 = 16_000.0;
+const MAX_CAPTURE_PIXELS: f64 = 32_000_000.0;
 
 pub fn normalize_image_export_params(
     opts: &ImageExportOptions,
@@ -239,16 +163,70 @@ pub fn normalize_image_export_params(
     }
 }
 
-pub fn effective_capture_scale(width: f64, height: f64, desired_scale: f64, dpr: f64) -> f64 {
-    let safe_dpr = if dpr.is_finite() && dpr > 0.0 {
-        dpr
-    } else {
-        1.0
-    };
-    let max_side = width.max(height).max(1.0);
-    let target_scale = desired_scale / safe_dpr;
-    let capped_scale = MAX_CAPTURE_DIMENSION_PX / (max_side * safe_dpr);
-    target_scale.min(capped_scale).clamp(0.1, 3.0)
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CaptureLayout {
+    // The article's extent in page CSS pixels, including padding.
+    width: u32,
+    height: u32,
+    dpr: f64,
+    #[cfg(target_os = "linux")]
+    document_width: u32,
+    #[cfg(target_os = "linux")]
+    document_height: u32,
+}
+
+impl CaptureLayout {
+    fn output_scale(self, desired_scale: f64) -> Result<f64, String> {
+        let width = f64::from(self.width);
+        let height = f64::from(self.height);
+        if width == 0.0 || height == 0.0 || !self.dpr.is_finite() || self.dpr <= 0.0 {
+            return Err("Could not measure the document for image export".into());
+        }
+        let scale = desired_scale
+            .min(MAX_CAPTURE_DIMENSION_PX / width.max(height))
+            .min((MAX_CAPTURE_PIXELS / (width * height)).sqrt());
+        if (width.min(height) * scale).floor() < 1.0 {
+            return Err(crate::i18n::t("exportSettings.image.tooLarge"));
+        }
+        Ok(scale)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn output_dimensions(self, scale: f64) -> (u32, u32) {
+        (
+            (f64::from(self.width) * scale).floor() as u32,
+            (f64::from(self.height) * scale).floor() as u32,
+        )
+    }
+}
+
+fn prepare_image_script(params: &NormalizedImageExportParams) -> String {
+    format!(
+        r#"(async () => {{
+            const container = document.querySelector('article.print-container');
+            if (!container) throw new Error('No print container found.');
+            const root = document.documentElement;
+            root.style.setProperty('--image-export-width', '{width}px');
+            root.style.setProperty('--image-export-padding', '{padding}px');
+            root.classList.add('image-export-active');
+            document.body.classList.add('image-export-active');
+            window.scrollTo(0, 0);
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            await document.fonts.ready;
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            const width = container.offsetWidth;
+            const height = Math.max(container.offsetHeight, container.scrollHeight);
+            return {{
+                width, height,
+                dpr: window.devicePixelRatio,
+                documentWidth: Math.max(width, root.scrollWidth, window.innerWidth),
+                documentHeight: Math.max(height, root.scrollHeight, window.innerHeight)
+            }};
+        }})()"#,
+        width = params.width,
+        padding = params.padding,
+    )
 }
 
 #[cfg(windows)]
@@ -257,8 +235,8 @@ async fn call_cdp_method(
     method: &str,
     params: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    use std::sync::{Arc, Mutex};
     use crate::lock_unpoisoned;
+    use std::sync::{Arc, Mutex};
 
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<serde_json::Value, String>>();
     let method_owned = method.to_string();
@@ -272,15 +250,19 @@ async fn call_cdp_method(
             let sender = Arc::new(Mutex::new(Some(tx)));
             let cb_sender = sender.clone();
             let result: Result<(), String> = (|| {
-                let core = unsafe { webview.controller().CoreWebView2() }
-                    .map_err(|e| e.to_string())?;
+                let core =
+                    unsafe { webview.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
                 let method_h = HSTRING::from(method_owned.as_str());
                 let params_h = HSTRING::from(params_json.as_str());
-                let handler =
-                    CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, json| {
+                let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+                    move |hr, json| {
                         if let Some(ch) = lock_unpoisoned(&cb_sender).take() {
                             if hr.is_ok() {
-                                let raw = if json.trim().is_empty() { "{}" } else { json.as_str() };
+                                let raw = if json.trim().is_empty() {
+                                    "{}"
+                                } else {
+                                    json.as_str()
+                                };
                                 let parsed = serde_json::from_str::<serde_json::Value>(raw)
                                     .map_err(|e| e.to_string());
                                 let _ = ch.send(parsed);
@@ -289,7 +271,8 @@ async fn call_cdp_method(
                             }
                         }
                         Ok(())
-                    }));
+                    },
+                ));
                 unsafe { core.CallDevToolsProtocolMethod(&method_h, &params_h, &handler) }
                     .map_err(|e| e.to_string())?;
                 Ok(())
@@ -303,7 +286,102 @@ async fn call_cdp_method(
         })
         .map_err(|e| e.to_string())?;
 
-    rx.await.map_err(|_| "CDP channel dropped".to_string())?
+    tokio::time::timeout(std::time::Duration::from_secs(90), rx)
+        .await
+        .map_err(|_| format!("WebView2 did not complete {method}"))?
+        .map_err(|_| "CDP channel dropped".to_string())?
+}
+
+#[cfg(windows)]
+async fn capture_windows_image(
+    window: &WebviewWindow,
+    params: NormalizedImageExportParams,
+) -> Result<Vec<u8>, String> {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    use serde_json::json;
+
+    let prepared = call_cdp_method(
+        window,
+        "Runtime.evaluate",
+        json!({
+            "expression": prepare_image_script(&params),
+            "awaitPromise": true,
+            "returnByValue": true
+        }),
+    )
+    .await?;
+    let value = prepared
+        .pointer("/result/value")
+        .ok_or("Could not prepare the document for image export")?;
+    let layout = CaptureLayout::deserialize(value).map_err(|error| error.to_string())?;
+    let scale = layout.output_scale(params.scale)? / layout.dpr;
+
+    let mut capture_params = json!({
+        "format": params.format,
+        "fromSurface": true,
+        "captureBeyondViewport": true,
+        "clip": {
+            "x": 0,
+            "y": 0,
+            "width": layout.width,
+            "height": layout.height,
+            "scale": scale
+        }
+    });
+    if params.format == "jpeg" {
+        capture_params["quality"] = json!(params.quality);
+    }
+
+    let shot = call_cdp_method(window, "Page.captureScreenshot", capture_params).await?;
+    let encoded = shot
+        .get("data")
+        .and_then(|d| d.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or("WebView2 returned empty screenshot data")?;
+    STANDARD.decode(encoded).map_err(|error| error.to_string())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn encode_image(
+    pixels: image::RgbImage,
+    params: &NormalizedImageExportParams,
+) -> Result<Vec<u8>, String> {
+    use image::{
+        codecs::jpeg::JpegEncoder, codecs::png::PngEncoder, ExtendedColorType, ImageEncoder,
+    };
+
+    let mut bytes = Vec::new();
+    let (width, height) = pixels.dimensions();
+    if params.format == "jpeg" {
+        JpegEncoder::new_with_quality(&mut bytes, params.quality).encode(
+            pixels.as_raw(),
+            width,
+            height,
+            ExtendedColorType::Rgb8,
+        )
+    } else {
+        PngEncoder::new(&mut bytes).write_image(
+            pixels.as_raw(),
+            width,
+            height,
+            ExtendedColorType::Rgb8,
+        )
+    }
+    .map_err(|error| error.to_string())?;
+    Ok(bytes)
+}
+
+pub async fn ensure_image_export_supported(window: &WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return macos_image::ensure_image_export_supported(window).await;
+
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+    #[cfg(any(windows, target_os = "linux"))]
+    return Ok(());
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    Err("Image export is unavailable on this platform".into())
 }
 
 pub async fn export_window_to_image(
@@ -312,120 +390,19 @@ pub async fn export_window_to_image(
     kind: &str,
     opts: ImageExportOptions,
 ) -> Result<(), String> {
+    let params = normalize_image_export_params(&opts, kind);
     #[cfg(windows)]
+    let bytes = capture_windows_image(window, params).await?;
+    #[cfg(target_os = "macos")]
+    let bytes = macos_image::capture_image(window, params).await?;
+    #[cfg(target_os = "linux")]
+    let bytes = linux::capture_image(window, params).await?;
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    return write_export_bytes(output_path, bytes).await;
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
-        use base64::engine::general_purpose::STANDARD;
-        use base64::Engine;
-        use serde_json::json;
-
-        let params = normalize_image_export_params(&opts, kind);
-        let prepare_expr = format!(
-            r#"(async () => {{
-                const container = document.querySelector('article.print-container');
-                if (!container) return {{ error: 'No print container found.' }};
-                const root = document.documentElement;
-                root.style.setProperty('--image-export-width', '{width}px');
-                root.style.setProperty('--image-export-padding', '{padding}px');
-                root.classList.add('image-export-active');
-                document.body.classList.add('image-export-active');
-                window.scrollTo(0, 0);
-                await document.fonts.ready;
-                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-                return {{
-                    width: Math.ceil(container.offsetWidth || {width}),
-                    height: Math.ceil(container.scrollHeight || container.offsetHeight || 1),
-                    dpr: Number(window.devicePixelRatio) || 1
-                }};
-            }})()"#,
-            width = params.width,
-            padding = params.padding,
-        );
-
-        let cleanup_expr = r#"(() => {
-            const root = document.documentElement;
-            root.classList.remove('image-export-active');
-            document.body.classList.remove('image-export-active');
-            root.style.removeProperty('--image-export-width');
-            root.style.removeProperty('--image-export-padding');
-            return true;
-        })()"#;
-
-        let result: Result<(), String> = (async {
-            let prep = call_cdp_method(
-                window,
-                "Runtime.evaluate",
-                json!({
-                    "expression": prepare_expr,
-                    "awaitPromise": true,
-                    "returnByValue": true
-                }),
-            )
-            .await?;
-
-            let value = prep
-                .pointer("/result/value")
-                .ok_or_else(|| "Failed to prepare document for image export.".to_string())?;
-            if let Some(err) = value.get("error").and_then(|e| e.as_str()) {
-                return Err(err.to_string());
-            }
-            let width = value
-                .get("width")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(params.width)
-                .max(1.0);
-            let height = value
-                .get("height")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(1.0)
-                .max(1.0);
-            let dpr = value.get("dpr").and_then(|v| v.as_f64()).unwrap_or(1.0);
-            let scale = effective_capture_scale(width, height, params.scale, dpr);
-
-            let mut capture_params = json!({
-                "format": params.format,
-                "fromSurface": true,
-                "captureBeyondViewport": true,
-                "clip": {
-                    "x": 0,
-                    "y": 0,
-                    "width": width,
-                    "height": height,
-                    "scale": scale
-                }
-            });
-            if params.format == "jpeg" {
-                capture_params["quality"] = json!(params.quality);
-            }
-
-            let shot = call_cdp_method(window, "Page.captureScreenshot", capture_params).await?;
-            let encoded = shot
-                .get("data")
-                .and_then(|d| d.as_str())
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| "WebView2 returned empty screenshot data.".to_string())?;
-            let bytes = STANDARD
-                .decode(encoded)
-                .map_err(|e| format!("Failed to decode captured image: {}", e))?;
-            let out = output_path.to_string();
-            tokio::task::spawn_blocking(move || crate::filesystem::atomic_write_bytes(&out, &bytes))
-                .await
-                .map_err(|e| e.to_string())??;
-            Ok(())
-        })
-        .await;
-
-        let _ = call_cdp_method(
-            window,
-            "Runtime.evaluate",
-            json!({ "expression": cleanup_expr }),
-        )
-        .await;
-        result
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (window, output_path, kind, opts);
-        Err("Image export requires WebView2 on Windows".into())
+        let _ = (window, output_path, params);
+        Err("Image export is unavailable on this platform".into())
     }
 }
 
@@ -440,16 +417,13 @@ pub fn show_print_ui(window: &WebviewWindow) -> Result<(), String> {
                 use windows::core::Interface;
                 if let Ok(core) = unsafe { webview.controller().CoreWebView2() } {
                     if let Ok(core16) = core.cast::<ICoreWebView2_16>() {
-                        let _ = unsafe {
-                            core16.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_SYSTEM)
-                        };
+                        let _ =
+                            unsafe { core16.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_SYSTEM) };
                         return;
                     }
                 }
                 if let Ok(c) = unsafe { webview.controller().CoreWebView2() } {
-                    let _ = unsafe {
-                        c.ExecuteScript(windows::core::w!("window.print()"), None)
-                    };
+                    let _ = unsafe { c.ExecuteScript(windows::core::w!("window.print()"), None) };
                 }
             })
             .map_err(|e| e.to_string())
@@ -463,19 +437,11 @@ pub fn show_print_ui(window: &WebviewWindow) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn margins_inches_avoids_doubling_and_converts_mm_accurately() {
         let default_opts = PdfExportOptions::default();
-        assert_eq!(margins_inches(&default_opts, false), (0.0, 0.0, 0.0, 0.0));
-
-        let hf_opts = PdfExportOptions::default();
-        let (t, b, l, r) = margins_inches(&hf_opts, true);
-        assert!((t - 10.0 / 25.4).abs() < 1e-6);
-        assert!((b - 10.0 / 25.4).abs() < 1e-6);
-        assert_eq!(l, 0.0);
-        assert_eq!(r, 0.0);
+        assert_eq!(margins_inches(&default_opts), (0.0, 0.0, 0.0, 0.0));
 
         let explicit = PdfExportOptions {
             page_margin_top: Some(25.4),
@@ -484,20 +450,11 @@ mod tests {
             page_margin_right: Some(-5.0),
             ..Default::default()
         };
-        let (t2, b2, l2, r2) = margins_inches(&explicit, false);
+        let (t2, b2, l2, r2) = margins_inches(&explicit);
         assert!((t2 - 1.0).abs() < 1e-6);
         assert!((b2 - 0.5).abs() < 1e-6);
         assert!((l2 - 1.0).abs() < 1e-6);
         assert_eq!(r2, 0.0);
-    }
-
-    #[test]
-    fn header_footer_text_combines_left_center_right() {
-        let disabled = json!({ "type": 0, "left": "A", "center": "B" });
-        assert_eq!(format_header_footer_text(Some(&disabled)), "");
-
-        let combined = json!({ "type": 2, "left": "Title", "center": "", "right": "Page 1" });
-        assert_eq!(format_header_footer_text(Some(&combined)), "Title | Page 1");
     }
 
     #[test]
@@ -524,10 +481,22 @@ mod tests {
         assert_eq!(custom.scale, 3.0);
         assert_eq!(custom.quality, 1);
 
-        assert_eq!(effective_capture_scale(1000.0, 2000.0, 2.0, 1.0), 2.0);
-        assert!((effective_capture_scale(1000.0, 2000.0, 2.0, 1.5) - 4.0 / 3.0).abs() < 1e-6);
-        assert!((effective_capture_scale(1000.0, 16000.0, 2.0, 1.0) - 1.0).abs() < 1e-6);
-        assert!((effective_capture_scale(1000.0, 16000.0, 2.0, 1.5) - 2.0 / 3.0).abs() < 1e-6);
-        assert!((effective_capture_scale(1000.0, 32000.0, 2.0, 1.0) - 0.5).abs() < 1e-6);
+        let layout = CaptureLayout {
+            width: 1000,
+            height: 32_000,
+            dpr: 1.5,
+            #[cfg(target_os = "linux")]
+            document_width: 1000,
+            #[cfg(target_os = "linux")]
+            document_height: 32_000,
+        };
+        assert_eq!(layout.output_scale(2.0).unwrap(), 0.5);
+
+        let wide = CaptureLayout {
+            width: 4000,
+            height: 8000,
+            ..layout
+        };
+        assert_eq!(wide.output_scale(3.0).unwrap(), 1.0);
     }
 }

@@ -10,6 +10,7 @@ pub mod filesystem;
 pub mod fonts;
 pub mod i18n;
 mod image_move;
+mod image_management;
 pub mod keyboard;
 pub mod markdown;
 pub mod menu;

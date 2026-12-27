@@ -1,24 +1,28 @@
 use crate::encoding::{decode_bytes, encode_string, guess_encoding, FileEncoding};
 use crate::filesystem::{
     atomic_write_bytes, clean_path_string, content_sha256_bytes, has_markdown_extension,
-    is_same_path, normalize_lexical_path, system_time_ms,
+    is_same_path, move_path_no_overwrite, normalize_lexical_path,
+    system_time_ms,
 };
 use crate::i18n::t;
 use crate::markdown::DiskBaseline;
 use percent_encoding::percent_decode_str;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
 use regex::Regex;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{self, Write};
 use std::ops::Range;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use tempfile::NamedTempFile;
 use walkdir::WalkDir;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum ImageChoice {
     Keep,
     Move,
+    Copy,
 }
 
 #[derive(serde::Serialize)]
@@ -40,7 +44,13 @@ pub struct ImageMove {
     pub paths: BTreeSet<String>,
     pub folder: Option<(PathBuf, PathBuf)>,
     pub shared: bool,
+    pub filename_assets: bool,
     roots: Vec<PathBuf>,
+}
+
+enum FolderPlan {
+    Detect,
+    Restore(Option<(PathBuf, PathBuf)>),
 }
 
 struct Reference {
@@ -150,40 +160,171 @@ fn relative_url(from: &Path, to: &Path) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
-fn dedicated_folder(
+fn filename_assets_folder(
     src: &Path,
     dest: &Path,
-    template: &str,
     refs: &[Reference],
+    roots: &[PathBuf],
 ) -> Option<(PathBuf, PathBuf)> {
-    let make = |path: &Path, pattern: &str| {
-        let rel = pattern.replace("${filename}", path.file_stem()?.to_str()?);
-        if !Path::new(&rel)
-            .components()
-            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
-        {
-            return None;
+    let parent = src.parent()?;
+    let old_name = format!("{}-assets", src.file_stem()?.to_str()?);
+    let (old_base, old) = parent.ancestors().find_map(|base| {
+        let folder = base.join(&old_name);
+        if refs.iter().any(|r| r.path.starts_with(&folder)) && is_local_directory(&folder) {
+            return Some((base, folder));
         }
-        Some(normalize_lexical_path(&path.parent()?.join(rel)))
+        None
+    })?;
+    let new_base = if old_base == parent {
+        dest.parent()?
+    } else {
+        roots.iter()
+            .find(|root| dest.starts_with(root))
+            .map(PathBuf::as_path)
+            .or_else(|| dest.starts_with(old_base).then_some(old_base))
+            .unwrap_or(dest.parent()?)
     };
-    for pattern in [template, "${filename}.assets"] {
-        if !pattern.contains("${filename}") {
-            continue;
-        }
-        let (Some(old), Some(new)) = (make(src, pattern), make(dest, pattern)) else {
-            continue;
-        };
-        if old == new || dest.starts_with(&old) || !refs.iter().any(|r| r.path.starts_with(&old)) {
-            continue;
-        }
-        if fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir())
-            && fs::canonicalize(&old)
-                .is_ok_and(|p| is_same_path(&clean_path_string(&p), &clean_path_string(&old)))
-        {
-            return Some((old, new));
+    let new = new_base.join(format!("{}-assets", dest.file_stem()?.to_str()?));
+    (!dest.starts_with(&old)).then_some((old, new))
+}
+
+fn is_local_directory(folder: &Path) -> bool {
+    fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir())
+        && fs::canonicalize(folder)
+            .is_ok_and(|p| is_same_path(&clean_path_string(&p), &clean_path_string(folder)))
+}
+
+fn typora_image_folder(src: &Path, dest: &Path, refs: &[Reference]) -> Option<(PathBuf, PathBuf)> {
+    let old = src.with_extension("assets");
+    let new = dest.with_extension("assets");
+    (old != new
+        && !dest.starts_with(&old)
+        && is_local_directory(&old)
+        && refs.iter().any(|r| r.path.starts_with(&old)))
+        .then_some((old, new))
+}
+
+fn copy_asset(source: &Path, destination: &Path) -> Result<PathBuf, String> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| t("imageMove.invalidPath"))?;
+    let stem = destination
+        .file_stem()
+        .ok_or_else(|| t("imageMove.invalidPath"))?;
+    if !fs::symlink_metadata(source).is_ok_and(|m| m.is_file())
+        || !source.parent().is_some_and(is_local_directory)
+    {
+        return Err(format!("{}: {}", t("imageMove.invalidPath"), source.display()));
+    }
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    if !is_local_directory(parent) {
+        return Err(t("imageMove.invalidPath"));
+    }
+    let bytes = fs::read(source).map_err(|error| error.to_string())?;
+    let mut staged = NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
+    staged.write_all(&bytes).map_err(|error| error.to_string())?;
+    staged.as_file().sync_all().map_err(|error| error.to_string())?;
+    let mut output = destination.to_owned();
+    for index in 2..=10_000 {
+        let written = staged.persist_noclobber(&output);
+        match written {
+            Ok(_) => return Ok(output),
+            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+                if fs::symlink_metadata(&output).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+                    && fs::read(&output).is_ok_and(|existing| existing == bytes)
+                {
+                    return Ok(output);
+                }
+                staged = error.file;
+                let mut name = stem.to_os_string();
+                name.push(format!("-{index}"));
+                if let Some(extension) = destination.extension() {
+                    name.push(".");
+                    name.push(extension);
+                }
+                output = parent.join(name);
+            }
+            Err(error) => return Err(error.error.to_string()),
         }
     }
-    None
+    Err(t("imageMove.conflict"))
+}
+
+fn copy_assets(
+    paths: impl IntoIterator<Item = PathBuf>,
+    (source, destination): &(PathBuf, PathBuf),
+) -> Result<BTreeMap<PathBuf, PathBuf>, String> {
+    let paths: BTreeSet<_> = paths
+        .into_iter()
+        .filter(|path| path.starts_with(source))
+        .collect();
+    paths
+        .into_iter()
+        .map(|path| {
+            let tail = path.strip_prefix(source).map_err(|_| t("imageMove.invalidPath"))?;
+            let copied = copy_asset(&path, &destination.join(tail))?;
+            Ok((path, copied))
+        })
+        .collect()
+}
+
+fn rewrite_references(
+    input: &str,
+    old_base: &Path,
+    new_base: &Path,
+    moved: Option<&(PathBuf, PathBuf)>,
+    copied: &BTreeMap<PathBuf, PathBuf>,
+) -> Result<String, String> {
+    let mut output = input.to_owned();
+    for reference in references(input, old_base).into_iter().rev() {
+        let mut path = reference.path;
+        if let Some(copy) = copied.get(&path) {
+            path = copy.clone();
+        } else if let Some((old, new)) = moved {
+            if let Ok(tail) = path.strip_prefix(old) {
+                path = new.join(tail);
+            }
+        }
+        let raw = &input[reference.range.clone()];
+        let decoded = percent_decode_str(raw).decode_utf8_lossy().replace('\\', "/");
+        if normalize_lexical_path(&new_base.join(decoded)) != path {
+            let relative = relative_url(new_base, &path)?;
+            let prefix = if raw.starts_with("./") && !relative.starts_with("../") {
+                "./"
+            } else {
+                ""
+            };
+            output.replace_range(reference.range, &format!("{prefix}{relative}"));
+        }
+    }
+    Ok(output)
+}
+
+pub fn copy_filename_assets(
+    source: &Path,
+    target: &Path,
+    markdown: &str,
+    roots: &[PathBuf],
+) -> Result<String, String> {
+    let source_base = source.parent().ok_or_else(|| t("imageMove.invalidPath"))?;
+    let refs = references(markdown, source_base);
+    let Some(folder) = filename_assets_folder(source, target, &refs, roots) else {
+        return Ok(markdown.to_owned());
+    };
+    let target_base = target.parent().ok_or_else(|| t("imageMove.invalidPath"))?;
+    if folder.0 == folder.1 {
+        return rewrite_references(markdown, source_base, target_base, None, &BTreeMap::new());
+    }
+    let paths = WalkDir::new(&folder.0)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Ok(entry) if entry.file_type().is_file() => Some(Ok(entry.into_path())),
+            Ok(_) => None,
+            Err(error) => Some(Err(error.to_string())),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let copied = copy_assets(paths, &folder)?;
+    rewrite_references(markdown, source_base, target_base, None, &copied)
 }
 
 fn shared_folder(
@@ -205,12 +346,16 @@ fn shared_folder(
     {
         return true;
     }
-    let root = roots
+    let Some(root) = roots
         .iter()
-        .filter(|p| source.starts_with(p))
+        .filter(|p| source.starts_with(p) && folder.starts_with(p))
         .min_by_key(|p| p.components().count())
         .map(PathBuf::as_path)
-        .unwrap_or_else(|| source.parent().unwrap());
+        .or_else(|| source.parent().filter(|parent| folder.starts_with(parent)))
+    else {
+        // A directory above the open project can serve documents outside the scan.
+        return true;
+    };
     // An unreadable sibling might reference these files. In that case only offer to rebase.
     for entry in WalkDir::new(root).into_iter().filter_entry(|e| {
         !e.file_type().is_dir()
@@ -248,14 +393,36 @@ impl ImageMove {
         source: &Path,
         target: &Path,
         live: Option<&str>,
-        template: &str,
         roots: &[PathBuf],
         open: &[(PathBuf, String)],
     ) -> Result<Option<Self>, String> {
-        if !has_markdown_extension(&source.to_string_lossy())
-            || !source.is_file()
-            || source.is_symlink()
-        {
+        Self::prepare_with_folder(source, target, live, FolderPlan::Detect, roots, open)
+    }
+
+    pub fn prepare_undo(
+        source: &Path,
+        target: &Path,
+        live: Option<&str>,
+        folder: Option<(PathBuf, PathBuf)>,
+        roots: &[PathBuf],
+        open: &[(PathBuf, String)],
+    ) -> Result<Option<Self>, String> {
+        Self::prepare_with_folder(source, target, live, FolderPlan::Restore(folder), roots, open)
+    }
+
+    fn prepare_with_folder(
+        source: &Path,
+        target: &Path,
+        live: Option<&str>,
+        folder_plan: FolderPlan,
+        roots: &[PathBuf],
+        open: &[(PathBuf, String)],
+    ) -> Result<Option<Self>, String> {
+        let markdown_path = match &folder_plan {
+            FolderPlan::Detect => source,
+            FolderPlan::Restore(_) => target,
+        };
+        if !has_markdown_extension(&markdown_path.to_string_lossy()) || !source.is_file() || source.is_symlink() {
             return Ok(None);
         }
         let base = source.parent().ok_or_else(|| t("imageMove.invalidPath"))?;
@@ -267,10 +434,16 @@ impl ImageMove {
         if previous != disk {
             refs.extend(references(&previous, base));
         }
-        if refs.is_empty() {
-            return Ok(None);
-        }
-        let folder = dedicated_folder(source, target, template, &refs);
+        let (folder, restoring_folder, filename_assets) = match folder_plan {
+            FolderPlan::Detect => match filename_assets_folder(source, target, &refs, roots) {
+                Some(folder) if folder.0 != folder.1 => (Some(folder), false, true),
+                _ => (typora_image_folder(source, target, &refs), false, false),
+            },
+            FolderPlan::Restore(folder) => {
+                let restoring = folder.is_some();
+                (folder, restoring, false)
+            }
+        };
         let moving = source.parent() != target.parent();
         let paths: BTreeSet<_> = refs
             .iter()
@@ -282,7 +455,7 @@ impl ImageMove {
             })
             .map(|r| relative_url(base, &r.path))
             .collect::<Result<_, _>>()?;
-        if paths.is_empty() {
+        if paths.is_empty() && !restoring_folder {
             return Ok(None);
         }
         let shared = folder
@@ -298,6 +471,7 @@ impl ImageMove {
             paths,
             folder,
             shared,
+            filename_assets,
             roots: roots.to_vec(),
         }))
     }
@@ -316,37 +490,6 @@ impl ImageMove {
         baseline.raw_sha256() == Some(&content_sha256_bytes(&self.raw))
     }
 
-    fn rewrite(&self, input: &str, choice: ImageChoice) -> Result<String, String> {
-        let old_base = self.source.parent().unwrap();
-        let base = self
-            .target
-            .parent()
-            .ok_or_else(|| t("imageMove.invalidPath"))?;
-        let mut output = input.to_owned();
-        for r in references(input, old_base).into_iter().rev() {
-            let mut path = r.path;
-            if let (ImageChoice::Move, Some((old, new))) = (choice, &self.folder) {
-                if let Ok(tail) = path.strip_prefix(old) {
-                    path = new.join(tail);
-                }
-            }
-            let relative = relative_url(base, &path)?;
-            let raw = &input[r.range.clone()];
-            let decoded = percent_decode_str(raw)
-                .decode_utf8_lossy()
-                .replace('\\', "/");
-            if normalize_lexical_path(&base.join(decoded)) != path {
-                let prefix = if raw.starts_with("./") && !relative.starts_with("../") {
-                    "./"
-                } else {
-                    ""
-                };
-                output.replace_range(r.range, &format!("{prefix}{relative}"));
-            }
-        }
-        Ok(output)
-    }
-
     pub fn execute(
         self,
         choice: ImageChoice,
@@ -361,8 +504,18 @@ impl ImageMove {
         if fs::read(&self.source).map_err(|e| e.to_string())? != self.raw {
             return Err(t("imageMove.changed"));
         }
-        let disk = self.rewrite(&self.disk, choice)?;
-        let markdown = self.rewrite(&self.previous, choice)?;
+        let old_base = self.source.parent().ok_or_else(|| t("imageMove.invalidPath"))?;
+        let new_base = self.target.parent().ok_or_else(|| t("imageMove.invalidPath"))?;
+        let copied = if let (ImageChoice::Copy, Some(folder)) = (choice, &self.folder) {
+            let paths = references(&self.disk, old_base).into_iter()
+                .chain(references(&self.previous, old_base)).map(|reference| reference.path);
+            copy_assets(paths, folder)?
+        } else {
+            BTreeMap::new()
+        };
+        let folder = self.folder.filter(|_| choice == ImageChoice::Move);
+        let disk = rewrite_references(&self.disk, old_base, new_base, folder.as_ref(), &copied)?;
+        let markdown = rewrite_references(&self.previous, old_base, new_base, folder.as_ref(), &copied)?;
         let changed = disk != self.disk;
         if changed && encode_string(&self.disk, &self.encoding)? != self.raw {
             return Err(t("imageMove.encoding"));
@@ -372,13 +525,12 @@ impl ImageMove {
         } else {
             self.raw
         };
-        let folder = self.folder.filter(|_| choice == ImageChoice::Move);
         if let Some((old, new)) = &folder {
             // Another document can acquire a reference while the confirmation dialog is open.
             if shared_folder(old, &self.source, &self.roots, &[]) {
                 return Err(t("imageMove.shared"));
             }
-            fs::rename(old, new).map_err(|e| e.to_string())?;
+            move_path_no_overwrite(&clean_path_string(old), &clean_path_string(new))?;
         }
         let mut moved = false;
         let result = move_document().and_then(|()| {
@@ -391,9 +543,8 @@ impl ImageMove {
         if let Err(error) = result {
             let mut errors = vec![error];
             let mut rollback = |from: &Path, to: &Path| {
-                if to.exists() || to.is_symlink() {
-                    errors.push(format!("{}: {}", t("imageMove.conflict"), to.display()));
-                } else if let Err(e) = fs::rename(from, to) {
+                let result = move_path_no_overwrite(&clean_path_string(from), &clean_path_string(to));
+                if let Err(e) = result {
                     errors.push(format!("{} → {}: {e}", from.display(), to.display()));
                 }
             };
@@ -456,7 +607,6 @@ mod tests {
                 &self.src,
                 &self.dest,
                 live,
-                "assets",
                 &[self.root.path().into()],
                 &[],
             )
@@ -498,6 +648,43 @@ mod tests {
             fs::read(f.dest.with_extension("assets").join("图.png")).unwrap(),
             b"pixels"
         );
+    }
+
+    #[test]
+    fn rename_moves_the_filename_assets_folder_along_with_unsaved_references() {
+        let markdown = "![](周报-assets/图.png)";
+        let mut f = Fixture::new(markdown);
+        let assets = f.src.with_file_name("周报-assets");
+        fs::rename(&f.assets, &assets).unwrap();
+        f.dest = f.src.with_file_name("月报.md");
+        let live = format!("未保存 {markdown}");
+        let plan = f.plan(Some(&live));
+        assert!(plan.filename_assets && plan.can_move());
+        let edit = f.apply(ImageChoice::Move, Some(&live));
+        assert_eq!(edit.markdown, "未保存 ![](月报-assets/图.png)");
+        assert_eq!(fs::read_to_string(&f.dest).unwrap(), "![](月报-assets/图.png)");
+        assert!(!assets.exists());
+        assert_eq!(fs::read(f.dest.with_file_name("月报-assets").join("图.png")).unwrap(), b"pixels");
+    }
+
+    #[test]
+    fn save_as_copies_assets_and_reuses_a_conflict_copy_on_retry() {
+        let markdown = "![](周报-assets/图.png)";
+        let f = Fixture::new(markdown);
+        let source_assets = f.src.with_file_name("周报-assets");
+        fs::rename(&f.assets, &source_assets).unwrap();
+        let destination_assets = f.dest.with_file_name("月报-assets");
+        fs::create_dir(&destination_assets).unwrap();
+        fs::write(destination_assets.join("图.png"), b"other pixels").unwrap();
+        for _ in 0..2 {
+            let rewritten = copy_filename_assets(&f.src, &f.dest, markdown, &[]).unwrap();
+            assert_eq!(rewritten, "![](月报-assets/图-2.png)");
+        }
+        assert_eq!(fs::read_to_string(&f.src).unwrap(), markdown);
+        assert_eq!(fs::read(source_assets.join("图.png")).unwrap(), b"pixels");
+        assert_eq!(fs::read(destination_assets.join("图.png")).unwrap(), b"other pixels");
+        assert_eq!(fs::read(destination_assets.join("图-2.png")).unwrap(), b"pixels");
+        assert_eq!(fs::read_dir(destination_assets).unwrap().count(), 2);
     }
 
     #[test]
@@ -556,6 +743,31 @@ mod tests {
     }
 
     #[test]
+    fn undo_restores_the_recorded_folder_and_rebases_current_dirty_references() {
+        let mut f = Fixture::new("![](周报.assets/图.png)\n");
+        f.src = fs::canonicalize(f.src).unwrap();
+        f.dest = fs::canonicalize(f.dest.parent().unwrap()).unwrap().join("月报.md");
+        f.assets = f.src.with_extension("assets");
+        f.apply(ImageChoice::Move, None);
+        let new_folder = f.dest.with_extension("assets");
+        let reverse = ImageMove::prepare_undo(
+            &f.dest,
+            &f.src,
+            Some("New unsaved text\n![](月报.assets/图.png)\n"),
+            Some((new_folder.clone(), f.assets.clone())),
+            &[],
+            &[],
+        ).unwrap().unwrap();
+        let edit = reverse.execute(ImageChoice::Move, || {
+            move_path_no_overwrite(&clean_path_string(&f.dest), &clean_path_string(&f.src))
+        }).unwrap();
+        assert_eq!(edit.markdown, "New unsaved text\n![](周报.assets/图.png)\n");
+        assert_eq!(fs::read_to_string(&f.src).unwrap(), "![](周报.assets/图.png)\n");
+        assert!(f.assets.join("图.png").is_file());
+        assert!(!new_folder.exists());
+    }
+
+    #[test]
     fn preview_is_read_only_and_outdated_content_cannot_be_committed() {
         let f = Fixture::new("![](周报.assets/图.png)");
         let plan = f.plan(None);
@@ -573,7 +785,7 @@ mod tests {
         let untouched = "![x](https://example.org/p.jpg) ![](/root/a.png) [link](foo.md) \x60![](x.png)\x60\n\n~~~md\n![](y.png)\n~~~\n";
         let f = Fixture::new(untouched);
         assert!(
-            ImageMove::prepare(&f.src, &f.dest, None, "assets", &[], &[])
+            ImageMove::prepare(&f.src, &f.dest, None, &[], &[])
                 .unwrap()
                 .is_none()
         );

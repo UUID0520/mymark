@@ -5,7 +5,7 @@ const RAW_SRC_ATTR = 'data-mt-raw-src'
 const EXPORT_CONTAINER_SELECTOR = '.mu-render-container'
 const MTASSET_RE = /^(?:https?:\/\/mtasset\.localhost|mtasset:\/\/localhost)(?:\/|$)/i
 const FILE_URL_RE = /^file:\/\//i
-const IMG_SRC_ATTR_RE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])(file:\/\/[^"']*)\2/gi
+const IMG_SRC_ATTR_RE = /(<img\b(?:[^"'<>]|"[^"]*"|'[^']*')*?\s+src\s*=\s*)(["'])([\s\S]*?)\2/gi
 
 let hookInstalled = false
 
@@ -50,20 +50,23 @@ export const fileUrlToAssetUrl = (rawSrc: string): string => {
   }
 }
 
-export const assetUrlToFileUrl = (src: string): string => {
+export const assetUrlToFileUrl = (src: string, preserveSuffix = false): string => {
   if (!src || !isMtAssetUrl(src)) return src
   try {
     const url = new URL(src)
     const rawPath = url.searchParams.get('path')
     if (!rawPath) return src
     const normalized = rawPath.replace(/\\/g, '/')
+    const separator = url.search.indexOf('&')
+    const query = separator < 0 ? '' : `?${url.search.slice(separator + 1)}`
+    const suffix = preserveSuffix ? query + url.hash : ''
     if (/^\/\/[^/]+\/[^/]+/.test(normalized)) {
-      return `file://${encodeFileUrlPath(normalized.slice(2))}`
+      return `file://${encodeFileUrlPath(normalized.slice(2))}${suffix}`
     }
     if (/^[a-zA-Z]:\//.test(normalized)) {
-      return `file:///${encodeFileUrlPath(normalized)}`
+      return `file:///${encodeFileUrlPath(normalized)}${suffix}`
     }
-    return `file://${encodeFileUrlPath(normalized)}`
+    return `file://${encodeFileUrlPath(normalized)}${suffix}`
   } catch {
     return src
   }
@@ -77,15 +80,28 @@ const decodeHtmlAttr = (value: string): string =>
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
 
-const encodeHtmlAttr = (value: string): string => value.replace(/&/g, '&amp;')
+const encodeHtmlAttr = (value: string): string => value
+  .replace(/&/g, '&amp;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+
+const replaceImageSrc = (html: string, transform: (src: string) => string): string =>
+  html.replace(IMG_SRC_ATTR_RE, (match, prefix: string, quote: string, rawUrl: string) => {
+    const src = decodeHtmlAttr(rawUrl)
+    const result = transform(src)
+    return src === result ? match : `${prefix}${quote}${encodeHtmlAttr(result)}${quote}`
+  })
 
 export const rewriteHtmlAssetUrls = (html: string): string => {
   if (!html || !html.includes('file://')) return html
-  return html.replace(IMG_SRC_ATTR_RE, (_match, prefix: string, quote: string, rawUrl: string) => {
-    const rewritten = fileUrlToAssetUrl(decodeHtmlAttr(rawUrl))
-    return `${prefix}${quote}${encodeHtmlAttr(rewritten)}${quote}`
-  })
+  return replaceImageSrc(html, fileUrlToAssetUrl)
 }
+
+/** DOMPurify can assign image attributes before an element joins the export container. */
+export const restoreHtmlFileUrls = (html: string): string =>
+  replaceImageSrc(html, (src) => assetUrlToFileUrl(src, true))
 
 export const installAssetHook = (): void => {
   if (hookInstalled || !isTauriRuntime()) return

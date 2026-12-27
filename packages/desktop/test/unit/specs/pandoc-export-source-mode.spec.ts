@@ -1,19 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-// `@/store/editor` reads `window.path` and `window.desktop` at module load.
-vi.hoisted(() => {
-  type StubWindow = {
-    path?: { sep: string; dirname: (p: string) => string }
-    desktop?: Record<string, unknown>
-  }
-  const w = globalThis as unknown as { window?: StubWindow }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', dirname: (p: string) => p }
-  w.window.desktop ??= {
-    clipboard: { writeText: () => {} },
-    ipcRenderer: { send: () => {}, on: () => {} }
-  }
+const testPlatform = vi.hoisted(() => {
+  const platform = {
+    path: { sep: '/', dirname: (p: string) => p },
+    clipboard: { writeText: async() => true },
+    sendChannel: () => {},
+    onEvent: () => {}
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 
 vi.mock('@/services/notification', () => ({
@@ -73,7 +69,7 @@ describe('pandoc export payload (#5379)', () => {
     vi.clearAllMocks()
     store = useEditorStore()
     seedCurrentFile(store)
-    sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+    sendSpy = vi.spyOn(testPlatform, 'sendChannel')
   })
 
   afterEach(() => {

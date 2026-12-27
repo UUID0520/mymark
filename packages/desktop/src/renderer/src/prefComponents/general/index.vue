@@ -165,6 +165,19 @@
           :on-change="(value) => onSelectChange('openFilesInPreviewMode', value)"
         />
 
+        <bool
+          id="setting-treeShowHidden"
+          :description="preferenceLabel('treeShowHidden')"
+          :bool="treeShowHidden"
+          :on-change="(value) => onSelectChange('treeShowHidden', value)"
+        />
+        <bool
+          id="setting-treeShowNonMarkdown"
+          :description="preferenceLabel('treeShowNonMarkdown')"
+          :bool="treeShowNonMarkdown"
+          :on-change="(value) => onSelectChange('treeShowNonMarkdown', value)"
+        />
+
         <exclude-patterns
           v-if="recoveryPreferences"
           id="setting-treePathExcludePatterns"
@@ -323,6 +336,8 @@ const {
   smoothScrolling,
   wordWrapInToc,
   tocPosition,
+  treeShowHidden,
+  treeShowNonMarkdown,
   fileSortBy,
   fileSortOrder,
   language,

@@ -197,7 +197,7 @@ fn file_url(path: &Path) -> Retained<NSURL> {
 
 fn start_print(view: PlatformWebview, path: &Path, options: PdfExportOptions, result: PrintResult) {
     let (width, height) = page_size_inches(&options);
-    let (top, bottom, left, right) = margins_inches(&options, false);
+    let (top, bottom, left, right) = margins_inches(&options);
     if width <= left + right || height <= top + bottom {
         let _ = result.send(Err("PDF page margins leave no room for content".into()));
         return;

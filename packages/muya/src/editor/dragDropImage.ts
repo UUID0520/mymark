@@ -255,7 +255,7 @@ async function insertPersistedImage(
         const src = persisted === undefined ? path : persisted;
         if (!src || muya.isReadOnly || !muya.isBlockInDocument(target.anchor))
             return;
-        insertImageParagraph(muya, target, imageToMarkdown({ alt: name, src }));
+        insertImageParagraph(muya, target, imageToMarkdown({ alt: name, src }, muya.options.escapeLocalImageUrls));
     }
     catch (error) {
         debug.warn(`Unexpected error on image drop: ${String(error)}`);

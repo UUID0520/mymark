@@ -3,50 +3,42 @@ import { createPinia, setActivePinia } from 'pinia'
 import * as win32 from '@jsr/std__path/windows'
 import { createPlatformPath } from 'common/filesystem/platformPath'
 
-// Path-consistency gate for the "native window.path" follow-up (#5683): drive
-// the real stores with a Windows path module so every path the renderer builds
-// is byte-identical to the native paths the watcher/main send. If this holds,
-// the separator-normalization patches (`isSamePath` at these sites,
-// `toNativePath`, `isPathWithinRoot` folding) are redundant and can be dropped.
+// Watcher events and renderer-generated paths must agree on Windows separators.
 
 const ipcListeners = new Map<string, (...args: unknown[]) => void>()
-const win = globalThis as unknown as { window: Record<string, unknown> }
-win.window = win.window ?? {}
-win.window.marktext = { env: { windowId: 1 } }
-win.window.DIRNAME = ''
-win.window.path = {
-  sep: win32.SEPARATOR,
-  delimiter: win32.DELIMITER,
-  normalize: (p: string) => win32.normalize(p),
-  dirname: (p: string) => win32.dirname(p),
-  basename: (p: string, ext?: string) => win32.basename(p, ext),
-  extname: (p: string) => win32.extname(p),
-  join: (...parts: string[]) => win32.join(...parts),
-  resolve: (...parts: string[]) => win32.resolve(...parts),
-  isAbsolute: (p: string) => win32.isAbsolute(p),
-  relative: (from: string, to: string) => win32.relative(from, to)
-}
-win.window.fileUtils = {
-  MARKDOWN_INCLUSIONS: ['*.md'],
-  hasMarkdownExtension: (name: string) => name.toLowerCase().endsWith('.md'),
-  isSamePathSync: (a: string, b: string) =>
-    !!a && !!b && win32.normalize(a).toLowerCase() === win32.normalize(b).toLowerCase(),
-  pathExists: () => Promise.resolve(false),
-  move: () => Promise.resolve(),
-  outputFile: () => Promise.resolve(),
-  ensureDir: () => Promise.resolve()
-}
-win.window.desktop = {
-  process: { platform: 'win32', env: {} },
-  clipboard: { writeText: () => {} },
-  ipcRenderer: {
-    on: (channel: string, callback: (...args: unknown[]) => void) => {
-      ipcListeners.set(channel, callback)
-    },
-    send: () => {},
-    invoke: () => Promise.resolve(false)
-  }
-}
+window.marktext = { env: { windowId: 1 } }
+window.DIRNAME = ''
+Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+  path: {
+    sep: win32.SEPARATOR,
+    delimiter: win32.DELIMITER,
+    normalize: (p: string) => win32.normalize(p),
+    dirname: (p: string) => win32.dirname(p),
+    basename: (p: string, ext?: string) => win32.basename(p, ext),
+    extname: (p: string) => win32.extname(p),
+    join: (...parts: string[]) => win32.join(...parts),
+    resolve: (...parts: string[]) => win32.resolve(...parts),
+    isAbsolute: (p: string) => win32.isAbsolute(p),
+    relative: (from: string, to: string) => win32.relative(from, to)
+  },
+  fileUtils: {
+    MARKDOWN_INCLUSIONS: ['*.md'],
+    hasMarkdownExtension: (name: string) => name.toLowerCase().endsWith('.md'),
+    isSamePathSync: (a: string, b: string) =>
+      !!a && !!b && win32.normalize(a).toLowerCase() === win32.normalize(b).toLowerCase(),
+    pathExists: () => Promise.resolve(false),
+    move: () => Promise.resolve(),
+    outputFile: () => Promise.resolve(),
+    ensureDir: () => Promise.resolve()
+  },
+  platform: 'win32',
+  clipboard: { writeText: async() => true },
+  onEvent: (channel: string, callback: (...args: unknown[]) => void) => {
+    ipcListeners.set(channel, callback)
+  },
+  sendChannel: () => {},
+  invokeChannel: () => Promise.resolve(false)
+} satisfies TestPlatform)
 
 vi.mock('@/services/notification', () => ({
   default: { notify: vi.fn(), name: 'notify' }
@@ -96,7 +88,7 @@ const markdownFile = (pathname: string, mtimeMs = 0): TestFile & { mtimeMs: numb
   mtimeMs
 })
 
-describe('path consistency with a native win32 window.path (#5683)', () => {
+describe('path consistency with the Windows path implementation', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     ipcListeners.clear()
@@ -204,9 +196,6 @@ describe('path consistency with a native win32 window.path (#5683)', () => {
   })
 })
 
-// `common/*` helpers such as `common/envPaths` import the bare `path` specifier,
-// which the renderer build aliases to a module backed by `createPlatformPath`.
-// Both branches must produce the matching platform representation.
 describe('createPlatformPath', () => {
   it('picks a native win32 implementation on Windows', () => {
     const path = createPlatformPath(true)

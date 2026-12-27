@@ -5,6 +5,7 @@
       { typewriter: typewriter, focus: focus, source: sourceCode, 'viewer-open': viewerOpen }
     ]"
     :dir="textDirection"
+    :data-drop-document-id="currentFile?.id"
   >
     <div
       ref="editorRef"
@@ -15,6 +16,18 @@
       ref="mediaViewerRef"
       @open-change="viewerOpen = $event"
     />
+    <el-dialog
+      v-model="imageOperationBusy"
+      :title="t('images.title')"
+      :show-close="false"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      append-to-body
+    >
+      <p role="status">
+        {{ t('images.processing') }}
+      </p>
+    </el-dialog>
     <el-dialog
       v-model="dialogTableVisible"
       :show-close="isShowClose"
@@ -76,6 +89,8 @@
 
 <script setup lang="ts">
 import { registerRenderedViewState, documentViewChanged } from '@/services/documentViewState'
+import type { FileLinkDrop } from '@/services/fileLinkDrop'
+import { fileLinksAsMarkdown } from '@/util/fileLink'
 
 import {
   computed,
@@ -87,12 +102,14 @@ import {
   onMounted,
   onBeforeUnmount,
   nextTick,
-  markRaw
+  markRaw,
+  h
 } from 'vue'
 import {
   clipboardAPI,
   fetchLinkHtml,
   fileUtils,
+  invokeChannel,
   isChildOfDirectory,
   log,
   onEvent,
@@ -143,7 +160,7 @@ import EditorSearch from '../search/index.vue'
 import bus from '@/bus'
 import { DEFAULT_EDITOR_FONT_FAMILY, DEFAULT_CODE_FONT_FAMILY } from '@/config'
 import notice from '@/services/notification'
-import { beforeImageDrop } from '@/services/imageDrop'
+import { beforeImageInsert } from '@/services/imageDrop'
 import Printer from '@/services/printService'
 import { SpellcheckerLanguageCommand } from '@/commands'
 import { SpellChecker } from '@/spellchecker'
@@ -151,7 +168,8 @@ import { isMac, animatedScrollTo } from '@/util'
 import { moveImageToFolder, uploadImage } from '@/util/fileSystem'
 import { guessClipboardFilePath, copyImageToClipboard, readImagePng, clipboardImagePath } from '@/util/clipboard'
 import { dataURLToFile } from '@/util/dataURLToFile'
-import { getDocumentImageFolder } from '@/util/documentImageFolder'
+import { formatLocalImageReference, getDocumentImageFolder, getDocumentImageRoot, usesFilenameAssets } from '@/util/documentImageFolder'
+import type { ImageOperation, ImageOperationResult } from '@shared/types/images'
 import type { PdfCssOptions } from '@/util/pdf'
 import {
   getTocHeadingScrollTop,
@@ -176,7 +194,7 @@ import { SyntheticHistory, type IFileHistoryLike } from './syntheticHistory'
 // Import the engine entrypoint for its editor styles.
 import '@muyajs/core'
 import '@/assets/themes/codemirror/one-dark.css'
-import { type InputNumberInstance } from 'element-plus'
+import { ElMessageBox, type InputNumberInstance } from 'element-plus'
 
 const { t } = useI18n()
 const STANDAR_Y = 320
@@ -232,7 +250,8 @@ const {
   imageInsertAction,
   imagePreferRelativeDirectory,
   imageRelativeDirectoryBase,
-  imageRelativeDirectoryName,
+  imageRelativePathDotPrefix,
+  imageEscapeUrls,
   imageFolderPath,
   theme,
   mermaidLightTheme,
@@ -250,6 +269,13 @@ const {
 } = storeToRefs(preferencesStore)
 
 const { currentFile, tabs } = storeToRefs(editorStore)
+const imageOperationBusy = ref(false)
+const imageFileEditsLocked = ref(false)
+const documentEditsLocked = computed(() => Boolean(currentFile.value?.readOnly || currentFile.value?.modeChanging || imageFileEditsLocked.value))
+const documentImageRoot = computed(() => getDocumentImageRoot(
+  currentFile.value?.markdown ?? '',
+  currentFile.value?.isPendingCreation ? '' : currentFile.value?.pathname ?? ''
+))
 const sourceCode = computed(() => sourceCodePreference.value && !currentFile.value?.readOnly)
 const typewriter = computed(() => typewriterPreference.value && !currentFile.value?.readOnly)
 const focus = computed(() => focusPreference.value && !currentFile.value?.readOnly)
@@ -839,13 +865,7 @@ watch(
   { flush: 'sync' }
 )
 
-watch(
-  () => currentFile.value?.readOnly,
-  (value) => {
-    editor.value?.setReadOnly(!!value)
-  },
-  { flush: 'sync' }
-)
+watch(documentEditsLocked, (locked) => editor.value?.setReadOnly(locked), { flush: 'sync' })
 
 // Engine links may have no usable href (#4356).
 const jumpClick = (linkInfo: { href?: string | null } | null) => {
@@ -854,14 +874,16 @@ const jumpClick = (linkInfo: { href?: string | null } | null) => {
   editorStore.FORMAT_LINK_CLICK({ data: { href: href ?? null }, dirname: window.DIRNAME })
 }
 
-interface ImagePathSuggestion {
-  type: 'directory' | 'file' | string
-  file: string
-  [key: string]: unknown
-}
+const isLocalImageSource = (src: string): boolean =>
+  !!src && (!/^[a-z][\w+.-]*:/i.test(src) || /^[a-z]:[\\/]/i.test(src) || /^file:\/\//i.test(src))
+
+watch(documentImageRoot, () => editor.value?.invalidateImageCache())
+watch(imageEscapeUrls, (value) => editor.value?.setOptions({ escapeLocalImageUrls: value }))
 
 const imagePathAutoComplete = async (src: string) => {
-  const files = (await editorStore.ASK_FOR_IMAGE_AUTO_PATH(src)) as unknown as ImagePathSuggestion[]
+  const pathname = editorStore.currentFile?.pathname
+  if (!pathname) return []
+  const files = await invokeChannel('mt::ask-for-image-auto-path', { pathname, src })
   return files.map((f) => {
     const iconClass = f.type === 'directory' ? 'icon-folder' : 'icon-image'
     return Object.assign(f, { iconClass, text: f.file + (f.type === 'directory' ? '/' : '') })
@@ -875,6 +897,13 @@ const imageAction = async (
 ): Promise<string | null> => {
   if (!currentFile.value) return ''
   const { filename, pathname: currentPathname, markdown, isPendingCreation } = currentFile.value
+  const root = documentImageRoot.value
+  const dotPrefix = imageRelativePathDotPrefix.value
+  const finish = (result: string, local: boolean): string => {
+    const src = local ? formatLocalImageReference(result, dotPrefix, root) : result
+    if (id && sourceCode.value) bus.emit('image-action', { id, result: src, alt })
+    return src
+  }
 
   // A pasted screenshot / bitmap clipboard comes in as a `data:` URL string
   // rather than a file path. `moveImageToFolder` and `uploadImage` treat any
@@ -886,38 +915,49 @@ const imageAction = async (
     if (file) image = file
   }
 
-  const localImage = typeof image === 'string' ? clipboardImagePath(image) : image
-  const isLocalImage = typeof localImage !== 'string' ||
-    !/^[a-z][\w+.-]*:/i.test(localImage) || /^[a-z]:[\\/]/i.test(localImage)
-  if (isLocalImage) {
-    const destination = getDocumentImageFolder(markdown, currentPathname, isPendingCreation)
-    if (destination) {
-      if (destination.kind === 'folder') {
-        try {
-          const result = await moveImageToFolder(currentPathname, localImage, destination.path, true, currentPathname)
-          if (id && sourceCode.value) bus.emit('image-action', { id, result, alt })
-          return result
-        } catch {
-          void notice.notify({
-            title: t('editor.imageDrop.failed'),
-            message: t('editor.imageDrop.documentFolderWriteFailed', { path: destination.path }),
-            type: 'error'
-          })
+  if (typeof image === 'string') {
+    if (!isLocalImageSource(image)) return finish(image, false)
+    image = clipboardImagePath(image)
+    if (/%[\da-f]{2}/i.test(image)) {
+      try {
+        const base = platformPath.dirname(currentPathname)
+        const decoded = decodeURIComponent(image)
+        const exists = await fileUtils.isImageFile(platformPath.resolve(base, image))
+        if (!exists) {
+          const decodedExists = await fileUtils.isImageFile(platformPath.resolve(base, decoded))
+          if (decodedExists) image = decoded
         }
-      } else {
+      } catch {
+        // An unescaped percent sign is valid in a file picked from disk.
+      }
+    }
+  }
+  const destination = getDocumentImageFolder(markdown, currentPathname, isPendingCreation)
+  if (destination) {
+    if (destination.kind === 'folder') {
+      try {
+        const result = await moveImageToFolder(currentPathname, image, destination.path, true, currentPathname)
+        return finish(result, true)
+      } catch {
         void notice.notify({
           title: t('editor.imageDrop.failed'),
-          message: t(destination.kind === 'unsaved'
-            ? 'editor.imageDrop.documentFolderSaveRequired'
-            : 'editor.imageDrop.documentFolderInvalid'),
+          message: t('editor.imageDrop.documentFolderWriteFailed', { path: destination.path }),
           type: 'error'
         })
       }
-      return null
+    } else {
+      void notice.notify({
+        title: t('editor.imageDrop.failed'),
+        message: t(destination.kind === 'unsaved'
+          ? 'editor.imageDrop.documentFolderSaveRequired'
+          : 'editor.imageDrop.documentFolderInvalid'),
+        type: 'error'
+      })
     }
+    return null
   }
 
-  const isTabSavedOnDisk = !!currentPathname && !currentFile.value.isPendingCreation
+  const isTabSavedOnDisk = !!currentPathname && !isPendingCreation
   let relativeBasePath: string | null = isTabSavedOnDisk
     ? platformPath.dirname(currentPathname)
     : null
@@ -936,87 +976,52 @@ const imageAction = async (
   }
 
   const resolvedGlobalImageFolderPath = getResolvedImagePath(imageFolderPath.value)
-  const resolvedImageRelativeDirectoryName = getResolvedImagePath(imageRelativeDirectoryName.value)
-  const resolvedImageRelativeFullDirectoryPath = relativeBasePath
-    ? platformPath.join(relativeBasePath, resolvedImageRelativeDirectoryName)
+  const filenameAssets = usesFilenameAssets(preferencesStore)
+  const relativeFolder = imagePreferRelativeDirectory.value && relativeBasePath
+    ? platformPath.join(relativeBasePath, filenameAssets ? `${platformPath.parse(currentPathname).name}-assets` : 'assets')
     : null
-  let destImagePath = ''
-  switch (imageInsertAction.value) {
-    case 'upload': {
-      try {
-        destImagePath = (await uploadImage(
-          currentPathname,
-          image,
-          preferencesStore.$state as unknown as import('@/util/fileSystem').UploadImagePreferences
-        )) as string
-      } catch (err) {
-        notice.notify({
-          title: 'Upload Image',
-          type: 'warning',
-          message: err as string
-        })
-        destImagePath = (await moveImageToFolder(
-          currentPathname,
-          image,
-          resolvedGlobalImageFolderPath
-        )) as string
-      }
-      break
-    }
-    case 'folder': {
-      if (isTabSavedOnDisk && imagePreferRelativeDirectory.value) {
-        // `image` may be a path string (paste/drag/image-selector) — pass
-        // `currentPathname` so moveImageToFolder can resolve relative paths
-        // via `path.dirname(pathname)` instead of crashing on `dirname(null)`.
-        destImagePath = (await moveImageToFolder(
-          currentPathname,
-          image,
-          resolvedImageRelativeFullDirectoryPath as string,
-          true,
-          currentPathname
-        )) as string
-      } else {
-        destImagePath = (await moveImageToFolder(
-          currentPathname,
-          image,
-          resolvedGlobalImageFolderPath
-        )) as string
-      }
-      break
-    }
-    case 'path': {
-      if (typeof image === 'string') {
-        destImagePath = image
-      } else {
-
-        if (isTabSavedOnDisk && imagePreferRelativeDirectory.value) {
-          destImagePath = (await moveImageToFolder(
-            null as unknown as string,
-            image,
-            resolvedImageRelativeFullDirectoryPath as string,
-            true,
-            currentPathname
-          )) as string
-        } else {
-          destImagePath = (await moveImageToFolder(
-            currentPathname,
-            image,
-            resolvedGlobalImageFolderPath
-          )) as string
-        }
-      }
-      break
+  if (imageInsertAction.value === 'upload') {
+    try {
+      const result = await uploadImage(currentPathname, image, preferencesStore)
+      return finish(result, isLocalImageSource(result))
+    } catch (error) {
+      void notice.notify({
+        title: t('images.uploadSelected'),
+        type: 'warning',
+        message: t('images.uploadFallback', { reason: String(error) })
+      })
     }
   }
 
-  if (id && sourceCode.value) {
-    bus.emit('image-action', {
-      id,
-      result: destImagePath,
-      alt
+  if (filenameAssets && !relativeFolder && imageInsertAction.value !== 'upload') {
+    void notice.notify({
+      title: t('editor.imageDrop.failed'),
+      message: t('editor.imageDrop.documentFolderSaveRequired'),
+      type: 'error'
     })
+    return null
   }
-  return destImagePath
+
+  if (imageInsertAction.value === 'path' && !filenameAssets && typeof image === 'string') {
+    const local = isTabSavedOnDisk && dotPrefix && platformPath.isAbsolute(image)
+      ? platformPath.relative(platformPath.dirname(currentPathname), image)
+      : image
+    return finish(local, true)
+  }
+
+  try {
+    const result = await moveImageToFolder(
+      currentPathname,
+      image,
+      relativeFolder ?? resolvedGlobalImageFolderPath,
+      !!relativeFolder,
+      currentPathname
+    )
+    return finish(result, true)
+  } catch (error) {
+    void notice.notify({ title: t('editor.imageDrop.failed'), type: 'error', message: String(error) })
+    return null
+  }
 }
 
 // Adapt the engine's `imageAction` contract (`{ src, alt, title }`) to the
@@ -1026,8 +1031,165 @@ const imageAction = async (
 const muyaImageAction = (state: { src: string; alt?: string; title?: string }): Promise<string | null> =>
   imageAction(state.src, null, state.alt ?? '')
 
-const imagePathPicker = () => {
-  return editorStore.ASK_FOR_IMAGE_PATH()
+const imagePathPicker = () => invokeChannel('mt::ask-for-image-path')
+
+interface SelectedImageLocation {
+  id: string
+  markdown: string
+  offset: number
+}
+
+const reportImageOperation = async (
+  result: ImageOperationResult,
+  retry?: () => Promise<void>
+): Promise<void> => {
+  const { succeeded, failed } = result
+  const message = succeeded || failed.length
+    ? t('images.summary', { succeeded, failed: failed.length })
+    : t('images.noImages')
+  if (!failed.length) {
+    void notice.notify({ title: t('images.title'), type: 'info', message })
+    return
+  }
+  const content = h('div', [
+    h('p', message),
+    h('ul', { style: { maxHeight: '45vh', overflow: 'auto', overflowWrap: 'anywhere' } },
+      failed.map(({ source, reason }) => h('li', `${source} — ${reason}`)))
+  ])
+  if (!retry) {
+    await ElMessageBox.alert(content, t('images.title'), { confirmButtonText: t('common.ok') }).catch(() => {})
+    return
+  }
+  const accepted = await ElMessageBox.confirm(content, t('images.title'), {
+    confirmButtonText: t('images.retry'),
+    cancelButtonText: t('common.cancel')
+  }).then(() => true, () => false)
+  if (accepted) await retry()
+}
+
+const runImageOperation = async (operation: ImageOperation, image?: SelectedImageLocation): Promise<void> => {
+  const muya = editor.value
+  const file = currentFile.value
+  if (!muya || !file || documentEditsLocked.value || imageOperationBusy.value) return
+  editorStore.flushActiveEditor()
+  const markdown = sourceCode.value ? file.markdown : muya.getMarkdown()
+  if (image && (image.id !== file.id || markdown !== image.markdown)) return
+
+  const { id, pathname, isPendingCreation, markdown: storedMarkdown } = file
+  const destructive = operation === 'move-selected' || operation === 'trash-selected' || operation === 'move-local'
+  const preferences = { currentUploader: preferencesStore.currentUploader, cliScript: preferencesStore.cliScript }
+  let result: ImageOperationResult | null
+  imageOperationBusy.value = true
+  if (destructive) {
+    imageFileEditsLocked.value = true
+    bus.emit('lock-source-image-edits', true)
+  }
+  try {
+    result = await invokeChannel('mt::images::operate', {
+      operation,
+      documentId: id,
+      pathname: isPendingCreation ? '' : pathname,
+      markdown: destructive ? storedMarkdown : markdown,
+      siteRoot: documentImageRoot.value,
+      imageOffset: image?.offset,
+      uploadPreferences: preferences
+    })
+    if (!result) return
+    const next = result.markdown
+    if (!result.persisted && !destructive && next !== markdown) {
+      editorStore.flushActiveEditor()
+      const active = currentFile.value?.id === id
+      const tab = tabs.value.find((tab) => tab.id === id)
+      if (!tab || tab.readOnly || tab.pathname !== pathname || tab.markdown !== storedMarkdown ||
+        (active && !sourceCode.value && muya.getMarkdown() !== markdown)) {
+        throw new Error(t('images.errors.documentChanged'))
+      }
+      if (active && sourceCode.value) {
+        bus.emit('rewrite-source-images', { id, previous: markdown, markdown: next })
+      } else if (active) {
+        muya.replaceContent(next)
+      } else {
+        engineHistoryByTab.delete(id)
+        editorStore.LISTEN_FOR_CONTENT_CHANGE({ id, markdown: next, wordCount: muyaWordCount(next) })
+      }
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    void ElMessageBox.alert(message, t('images.title'), { confirmButtonText: t('common.ok') }).catch(() => {})
+    return
+  } finally {
+    if (destructive) {
+      imageFileEditsLocked.value = false
+      bus.emit('lock-source-image-edits', false)
+    }
+    imageOperationBusy.value = false
+  }
+  const retry = operation === 'upload-selected' || operation === 'upload-local'
+    ? () => currentFile.value?.id === id ? runImageOperation(operation, image) : Promise.resolve()
+    : undefined
+  await reportImageOperation(result, retry)
+}
+
+const handleBatchImageOperation = (operation: unknown): void => {
+  if (operation === 'copy-local' || operation === 'move-local' || operation === 'archive' ||
+    operation === 'download-remote' || operation === 'upload-local') {
+    void runImageOperation(operation)
+  }
+  if (operation === 'move-selected' || operation === 'trash-selected' || operation === 'upload-selected') {
+    const file = currentFile.value
+    if (!file || file.readOnly) return
+    if (sourceCode.value) {
+      bus.emit('get-source-image-location', (image: SelectedImageLocation) => void runImageOperation(operation, image))
+      return
+    }
+    const selection = editor.value?.getSelection()
+    const target = selection?.kind === SelectionType.IMAGE ? selection.context.domNode : null
+    const image = target ? imageLocation(target) : null
+    if (image) void runImageOperation(operation, image.location)
+  }
+}
+
+const imageLocation = (target: Element) => {
+  const muya = editor.value
+  const file = currentFile.value
+  if (!muya || !file || file.readOnly) return null
+  muya.flush()
+  const image = muya.getImageAt(target)
+  if (!image) return null
+
+  const markdown = muya.getMarkdown()
+  const lines = markdown.split('\n')
+  const { line, ch } = image.position
+  const prefix = lines.slice(0, line).concat(lines[line]?.slice(0, ch) ?? '').join('\n')
+  const location = { id: file.id, markdown, offset: new TextEncoder().encode(prefix).length }
+  return { image, location, file }
+}
+
+const handleImageContextMenu = (event: MouseEvent): void => {
+  const { target } = event
+  if (!(target instanceof Element)) return
+  const context = imageLocation(target)
+  if (!context) return
+  const { image, location: selected, file } = context
+  event.preventDefault()
+  event.stopPropagation()
+  const isLocal = isLocalImageSource(image.src)
+  const saved = !!file.pathname && !file.isPendingCreation
+  const visibleImage = target.closest<HTMLImageElement>('img')
+    ?? target.closest('.mu-inline-image')?.querySelector('img')
+  popupContextMenu([
+    visibleImage ? {
+      label: t('images.copySelected'),
+      click: () => {
+        void copyImageToClipboard(() => readImagePng(visibleImage.src)).catch(() => {})
+      }
+    } : null,
+    { label: t('images.moveSelected'), enabled: saved && isLocal, click: () => void runImageOperation('move-selected', selected) },
+    { label: t('images.uploadSelected'), enabled: isLocal, click: () => void runImageOperation('upload-selected', selected) },
+    { type: 'separator' },
+    { label: t('images.removeReference'), click: () => image.remove() },
+    { label: t('images.trashSelected'), enabled: saved && isLocal, click: () => void runImageOperation('trash-selected', selected) }
+  ], { x: event.clientX, y: event.clientY })
 }
 
 const switchSpellcheckLanguage = (languageCode: unknown) => {
@@ -1462,10 +1624,7 @@ const handleExport = async (options: unknown) => {
           pageMarginTop,
           pageMarginBottom,
           pageMarginLeft,
-          pageMarginRight,
-          header: header ?? undefined,
-          footer: footer ?? undefined,
-          headerFooterStyled: headerFooterStyled as boolean | undefined
+          pageMarginRight
         }
 
         const html = await exportStyledHTML(muya, markdown, {
@@ -1537,7 +1696,7 @@ const handleExport = async (options: unknown) => {
           headerFooterStyled: headerFooterStyled as boolean | undefined,
           dir: props.textDirection
         })
-        await printer!.renderMarkdown(html, props.textDirection)
+        await printer!.renderMarkdown(html, props.textDirection, { waitForAfterPrint: true })
         editorStore.PRINT_RESPONSE()
       } catch (err) {
         log.error('Failed to export document:', err)
@@ -1981,7 +2140,7 @@ onMounted(() => {
   const options: Partial<IMuyaOptions> = {
     focusMode: focus.value,
     markdown: props.markdown,
-    readOnly: !!currentFile.value?.readOnly,
+    readOnly: documentEditsLocked.value,
     locale: getMuyaLocale(language.value),
     preferLooseListItem: preferLooseListItem.value,
     autoPairBracket: autoPairBracket.value,
@@ -2026,12 +2185,17 @@ onMounted(() => {
     clipboardText: () => clipboardAPI.readText(),
     clipboardWriteText: clipboardAPI.writeText,
     documentId: () => currentFile.value?.pathname || currentFile.value?.id || '',
+    imageRoot: (markdown) => markdown === undefined
+      ? documentImageRoot.value
+      : getDocumentImageRoot(markdown, currentFile.value?.pathname ?? ''),
+    escapeLocalImageUrls: imageEscapeUrls.value,
     clipboardWriteImage: (data) => copyImageToClipboard(() => readImagePng(data.src), data),
     clipboardImageAction: (src) => imageAction(clipboardImagePath(src), null),
     fetchLinkHtml: (url) => fetchLinkHtml(url),
     // Clipboard and drag-drop handlers read these callbacks from engine options, separately from ImageEditTool.
     imageAction: muyaImageAction,
-    beforeImageDrop,
+    beforeImageDrop: () => beforeImageInsert('drop'),
+    beforeImagePaste: () => beforeImageInsert('paste'),
     getPathForFile: (file: File) => (file as File & { path?: string }).path ?? ''
   }
 
@@ -2049,6 +2213,7 @@ onMounted(() => {
   const muya = markRaw(new Muya(ele, options))
   muya.init({ focus: editorStore.TAKE_OPEN_INTENT(currentFile.value?.pathname) !== false })
   editor.value = muya
+  muya.domNode.addEventListener('contextmenu', handleImageContextMenu)
   muya.on('image-drop-error', () => {
     void notice.notify({ title: t('editor.imageDrop.failed'), type: 'error' })
   })
@@ -2136,7 +2301,7 @@ onMounted(() => {
     }
   )
   document.addEventListener('selectionchange', readingSelectionChanged)
-  registerDocumentView((value) => muya.setReadOnly(value))
+  registerDocumentView((value) => muya.setReadOnly(value || documentEditsLocked.value))
   // The first document's content is set via constructor options, so no
   // `file-loaded` / `setMarkdownToEditor` runs for it — seed its TOC here.
   editorStore.UPDATE_TOC(muya.getTOC())
@@ -2178,6 +2343,7 @@ onMounted(() => {
   bus.on('replaceValue', handReplace)
   bus.on('find-action', handleFindAction)
   bus.on('insert-image', insertImage)
+  bus.on('drop-file-links', handleRenderedFileLinkDrop)
   bus.on('image-uploaded', handleUploadedImage)
   bus.on('file-changed', handleFileChange)
   bus.on('flush-active-editor', flushActiveEditor)
@@ -2197,6 +2363,7 @@ onMounted(() => {
   bus.on('scroll-to-header', scrollToHeader)
   bus.on('scroll-to-anchor-element', scrollToAnchorElement)
   bus.on('screenshot-captured', handleScreenShot)
+  bus.on('manage-document-images', handleBatchImageOperation)
   bus.on('show-command-palette', handleModalOpening)
   bus.on('switch-spellchecker-language', switchSpellcheckLanguage)
   bus.on('open-command-spellchecker-switch-language', openSpellcheckerLanguageCommand)
@@ -2410,7 +2577,7 @@ onMounted(() => {
   const handleNativeDrop = async (paths: string[]): Promise<void> => {
     const muyaInstance = editor.value
     if (!muyaInstance || muyaInstance.isReadOnly || sourceCode.value) return
-    const ready = beforeImageDrop()
+    const ready = beforeImageInsert('drop')
     if (ready) {
       const canProceed = await ready
       if (!canProceed) return
@@ -2426,6 +2593,15 @@ onMounted(() => {
 
   setEditorWidth(editorLineWidth.value)
 })
+
+function handleRenderedFileLinkDrop({ mode, documentId, paths, point }: FileLinkDrop): void {
+  const file = currentFile.value
+  const muya = editor.value
+  if (mode !== 'wysiwyg' || sourceCode.value || !muya || file?.id !== documentId ||
+    file.readOnly || file.modeChanging) return
+  const markdown = fileLinksAsMarkdown(paths, file.isPendingCreation ? undefined : file.pathname)
+  void muya.insertMarkdown(markdown, point).catch((error: unknown) => log.error('Failed to insert file link:', error))
+}
 
 onBeforeUnmount(() => {
   offEditorPaste?.()
@@ -2449,6 +2625,7 @@ onBeforeUnmount(() => {
   bus.off('replaceValue', handReplace)
   bus.off('find-action', handleFindAction)
   bus.off('insert-image', insertImage)
+  bus.off('drop-file-links', handleRenderedFileLinkDrop)
   bus.off('image-uploaded', handleUploadedImage)
   bus.off('file-changed', handleFileChange)
   bus.off('flush-active-editor', flushActiveEditor)
@@ -2468,6 +2645,8 @@ onBeforeUnmount(() => {
   bus.off('scroll-to-header', scrollToHeader)
   bus.off('scroll-to-anchor-element', scrollToAnchorElement)
   bus.off('screenshot-captured', handleScreenShot)
+  bus.off('manage-document-images', handleBatchImageOperation)
+  editor.value?.domNode.removeEventListener('contextmenu', handleImageContextMenu)
   bus.off('show-command-palette', handleModalOpening)
   bus.off('switch-spellchecker-language', switchSpellcheckLanguage)
   bus.off('open-command-spellchecker-switch-language', openSpellcheckerLanguageCommand)

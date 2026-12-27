@@ -1,16 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
-vi.hoisted(() => {
-  Object.assign(window, {
-    desktop: { ipcRenderer: { send: vi.fn(), on: vi.fn(), invoke: vi.fn(async() => {}) } },
+const testPlatform = vi.hoisted(() => {
+  const platform = {
+    sendChannel: vi.fn(),
+    onEvent: vi.fn(),
+    invokeChannel: vi.fn(async() => {}),
     path: {
       sep: '/',
       dirname: (p: string) => p,
       normalize: (p: string) => p,
-      basename: (p: string) => p.split('/').pop()
+      basename: (p: string) => p.split('/').pop() ?? ''
     }
-  })
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 vi.mock('@/services/notification', () => ({ default: { notify: vi.fn() } }))
 vi.mock('@/store/checkpoint', () => ({ scheduleWindowCheckpoint: vi.fn() }))
@@ -52,7 +56,7 @@ describe('window-owned layout', () => {
       sidebar: { preferredWidthPx: 460 }
     })
     expect(changed).toHaveBeenCalled()
-    expect(window.desktop.ipcRenderer.send).not.toHaveBeenCalledWith(
+    expect(testPlatform.sendChannel).not.toHaveBeenCalledWith(
       'mt::set-user-preference',
       expect.anything()
     )

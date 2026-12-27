@@ -2,23 +2,11 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { MenuPopupPosition, MenuTemplate } from '@shared/types/menu'
 import { sendChannel } from './ipc'
-import { getNonTauriWindow, isTauriRuntime } from './runtime'
+import { getTestPlatform, isTauriRuntime } from './runtime'
 
-const getTestWindowControl = (): Partial<DesktopWindowControlAPI> | undefined => {
-  const testWin = getNonTauriWindow()
-  if (!testWin) return undefined
-  const bridge = testWin.__MT_TEST_PLATFORM__?.windowControl as
-    | Partial<DesktopWindowControlAPI>
-    | undefined
-  return bridge ?? testWin.desktop?.windowControl
-}
+const getTestWindowControl = () => getTestPlatform()?.windowControl
 
-const getTestWebFrame = (): Partial<DesktopWebFrameAPI> | undefined => {
-  const testWin = getNonTauriWindow()
-  if (!testWin) return undefined
-  const bridge = testWin.__MT_TEST_PLATFORM__?.webFrame as Partial<DesktopWebFrameAPI> | undefined
-  return bridge ?? testWin.desktop?.webFrame
-}
+const getTestWebFrame = () => getTestPlatform()?.webFrame
 
 export const windowControl: DesktopWindowControlAPI = {
   minimize: () => {

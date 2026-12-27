@@ -9,6 +9,13 @@ export const StartupAction = {
 
 export type StartupAction = (typeof StartupAction)[keyof typeof StartupAction]
 
+export const ImageRelativeDirectoryName = {
+  ASSETS: 'assets',
+  FILENAME_ASSETS: 'filename-assets'
+} as const
+
+export type ImageRelativeDirectoryName = (typeof ImageRelativeDirectoryName)[keyof typeof ImageRelativeDirectoryName]
+
 /** Startup choice and independently switchable restoration scopes. */
 export interface RecoveryPreferences {
   startUpAction: StartupAction
@@ -38,6 +45,8 @@ export interface UserPreferences extends RecoveryPreferences {
   wordWrapInToc: boolean
   tocPosition: 'left' | 'right'
   treePathExcludePatterns: string[]
+  treeShowHidden: boolean
+  treeShowNonMarkdown: boolean
   fileSortBy: 'modified' | 'created' | 'title'
   fileSortOrder: 'asc' | 'desc'
   defaultOpenMode: 'edit' | 'read'
@@ -159,7 +168,7 @@ export interface UserPreferences extends RecoveryPreferences {
   imageInsertAction: 'upload' | 'folder' | 'path'
   imagePreferRelativeDirectory: boolean
   imageRelativeDirectoryBase: 'file' | 'folder'
-  imageRelativeDirectoryName: string
+  imageRelativeDirectoryName: ImageRelativeDirectoryName
   sourceCodeModeEnabled: boolean
   openedFilesInSidebar: boolean
   autoRevealInSidebar: boolean

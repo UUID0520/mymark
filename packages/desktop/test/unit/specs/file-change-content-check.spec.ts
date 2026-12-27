@@ -1,18 +1,15 @@
-import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string; dirname: (p: string) => string }
-      fileUtils?: { isSamePathSync: (a: string, b: string) => boolean }
-      desktop?: { ipcRenderer: { send: (...a: unknown[]) => void; on: Mock } }
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', dirname: (p: string) => p }
-  w.window.fileUtils ??= { isSamePathSync: (a, b) => a === b }
-  w.window.desktop ??= { ipcRenderer: { send: () => {}, on: vi.fn() } }
+const testPlatform = vi.hoisted(() => {
+  const platform = {
+    path: { sep: '/', dirname: (p: string) => p },
+    fileUtils: { isSamePathSync: (a, b) => a === b },
+    sendChannel: () => {},
+    onEvent: vi.fn()
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 
 vi.mock('@/services/notification', () => ({
@@ -27,7 +24,7 @@ describe('useEditorStore LISTEN_FOR_FILE_CHANGE — a file changed on disk', () 
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
-    ;(window.desktop.ipcRenderer.on as Mock).mockReset()
+    testPlatform.onEvent.mockReset()
   })
 
   const makeTab = (store: ReturnType<typeof useEditorStore>, isSaved = true) => {
@@ -48,7 +45,7 @@ describe('useEditorStore LISTEN_FOR_FILE_CHANGE — a file changed on disk', () 
   }
 
   const captureHandler = () => {
-    const onMock = window.desktop.ipcRenderer.on as Mock
+    const onMock = testPlatform.onEvent
     const call = onMock.mock.calls.find((c) => c[0] === 'mt::update-file')
     if (!call) throw new Error('Missing mt::update-file listener registration')
     return call[1] as (e: unknown, payload: unknown) => void

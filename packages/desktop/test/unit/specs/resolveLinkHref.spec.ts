@@ -3,11 +3,11 @@ import { beforeAll, describe, it, expect } from 'vitest'
 
 import { resolveLocalLinkHref } from '@/util/resolveLinkHref'
 
-// The preload exposes pathe as `window.path`; use the real library rather than
-// a hand-written stub, since the relative branch depends on how it treats
-// drive and UNC roots.
+// Use the real path library so drive and UNC roots follow their normal path rules.
 beforeAll(() => {
-  window.path = pathe as unknown as typeof window.path
+  window.__MT_TEST_PLATFORM__ = {
+    path: pathe
+  }
 })
 
 describe('resolveLocalLinkHref — document directory', () => {

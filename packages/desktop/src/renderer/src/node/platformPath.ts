@@ -1,6 +1,5 @@
 import { platformPath } from '@/platform'
 
-// Shared `common/*` helpers (e.g. `common/envPaths`) import the bare `path`
-// specifier, which vite.config.ts aliases to this module so they build
-// the same platform-correct paths as `platformPath` and the backend (#5683).
+// Vite resolves bare `path` imports in shared filesystem helpers here so their
+// separators match the paths sent by the native watcher.
 export default platformPath

@@ -2,7 +2,7 @@ import { isReadingCommandAllowed } from 'common/commands/readingMode'
 import { useEditorStore } from './editor'
 import { ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
-import { bootInfo, isTauriRuntime, log, onEvent, sendChannel } from '@/platform'
+import { bootInfo, log, onEvent } from '@/platform'
 import bus from '../bus'
 import { isMac } from '@/util'
 import { acceleratorToTokens } from '@/util/accelerator'
@@ -68,17 +68,10 @@ export const useCommandCenterStore = defineStore('commandCenter', () => {
   }
 
   async function LISTEN_COMMAND_CENTER_BUS(): Promise<void> {
-    const keybindingsSub = onEvent('mt::keybindings-response', (_e, keybindingMap) => {
+    UPDATE_KEYBINDINGS(bootInfo.keybindings ?? {})
+    onEvent('mt::keybindings-changed', (_e, keybindingMap) => {
       UPDATE_KEYBINDINGS(keybindingMap)
     })
-    if (bootInfo.keybindings) {
-      UPDATE_KEYBINDINGS(bootInfo.keybindings)
-    } else if (isTauriRuntime()) {
-      await keybindingsSub.ready
-      sendChannel('mt::request-keybindings')
-    } else {
-      sendChannel('mt::request-keybindings')
-    }
 
     bus.on('language-changed', async() => {
       await refreshCommands()

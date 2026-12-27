@@ -1,11 +1,8 @@
 import pathe from 'pathe'
 import * as win32 from '@jsr/std__path/windows'
 
-// Node-`path`-shaped module. The sandboxed renderer and its preload cannot load
-// node's `path`, and a POSIX-only shim (`pathe`) makes the renderer build `/`
-// paths while the watcher, the main process and the OS shell use `\` on
-// Windows. Picking the real win32 implementation keeps a single path
-// representation (#5683).
+// The renderer builds paths for the native watcher and OS shell, so separators
+// must match the host platform even without Node.js in the webview (#5683).
 export interface PlatformPath {
   basename(path: string, ext?: string): string
   dirname(path: string): string

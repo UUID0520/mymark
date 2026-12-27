@@ -1,12 +1,7 @@
 import { invokeChannel, sendChannel } from './ipc'
-import { getNonTauriWindow } from './runtime'
+import { getTestPlatform } from './runtime'
 
-const getTestShell = (): Partial<DesktopShellAPI> | undefined => {
-  const testWin = getNonTauriWindow()
-  if (!testWin) return undefined
-  const bridge = testWin.__MT_TEST_PLATFORM__?.shell as Partial<DesktopShellAPI> | undefined
-  return bridge ?? testWin.desktop?.shell
-}
+const getTestShell = () => getTestPlatform()?.shell
 
 export const shellAPI: DesktopShellAPI = {
   openExternal: (url: string) => {

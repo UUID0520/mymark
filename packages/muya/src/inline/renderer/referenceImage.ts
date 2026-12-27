@@ -25,7 +25,7 @@ export default function referenceImage(
     const rawSrc = label + backlash.second;
     const { href = '', title = '' } = this.environment.references.get(normalizeReferenceLabel(rawSrc)) ?? {};
 
-    const imageSrc = getImageSrc(href);
+    const imageSrc = getImageSrc(href, this.environment.imageRoot);
     const { src } = imageSrc;
     let id;
     let isSuccess;
@@ -48,7 +48,13 @@ export default function referenceImage(
     else
         selector += `.${CLASS_NAMES.MU_IMAGE_FAIL}`;
 
-    const placeholder = renderedObject(this.reading, h(selector, tag), token.range);
+    const placeholder = renderedObject(this.reading, h(selector, {
+        attrs: {
+            'data-image-reference': href,
+            'data-image-offset': start,
+            'data-raw': token.raw,
+        },
+    }, tag), token.range);
     return isSuccess
         ? [
                 placeholder,

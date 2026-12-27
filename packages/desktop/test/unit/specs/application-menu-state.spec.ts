@@ -1,20 +1,16 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// `@/store/editor` (via `@/config`) reads `window.path.sep` at module load and
-// the store sends IPC through `window.desktop`; stub the bridge surface first.
-vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string; dirname: (p: string) => string }
-      marktext?: { env: { windowId: number } }
-      desktop?: { clipboard: { writeText: (s: string) => void }; ipcRenderer: { send: (...a: unknown[]) => void; on: (...a: unknown[]) => void } }
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', dirname: (p: string) => p }
-  w.window.marktext ??= { env: { windowId: 1 } }
-  w.window.desktop ??= { clipboard: { writeText: () => {} }, ipcRenderer: { send: () => {}, on: () => {} } }
+const testPlatform = vi.hoisted(() => {
+  const platform = {
+    path: { sep: '/', dirname: (p: string) => p },
+    clipboard: { writeText: async() => true },
+    sendChannel: (..._args: unknown[]) => {},
+    onEvent: () => {}
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  window.marktext ??= { env: { windowId: 1 } }
+  return platform
 })
 
 vi.mock('@/services/notification', () => ({ default: { notify: vi.fn(), name: 'notify' } }))
@@ -24,7 +20,7 @@ const { useEditorStore } = await import('@/store/editor')
 // createApplicationMenuState is module-private; assert it via the IPC payload
 // the SELECTION_CHANGE action sends.
 function menuStateFor(changes: unknown) {
-  const sendSpy = vi.spyOn(window.desktop.ipcRenderer, 'send')
+  const sendSpy = vi.spyOn(testPlatform, 'sendChannel')
   const store = useEditorStore()
   store.SELECTION_CHANGE(changes as never)
   const call = [...sendSpy.mock.calls].reverse().find((c) => c[0] === 'mt::editor-selection-changed')

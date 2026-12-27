@@ -1,57 +1,32 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      marktext?: { env?: { windowId?: number } }
-      path?: {
-        sep: string
-        join: (...parts: string[]) => string
-        normalize: (p: string) => string
-        basename: (p: string) => string
-        dirname: (p: string) => string
-        isAbsolute: (p: string) => boolean
-        relative: (from: string, to: string) => string
-      }
-      fileUtils?: {
-        hasMarkdownExtension: (n: string) => boolean
-        pathExists: (p: string) => Promise<boolean>
-        move: (src: string, dest: string) => Promise<void>
-        outputFile: (p: string, data: string) => Promise<void>
-        ensureDir: (p: string) => Promise<void>
-      }
-      desktop?: {
-        ipcRenderer: {
-          send: (...a: unknown[]) => void
-          on: (...a: unknown[]) => void
-          invoke: (...a: unknown[]) => Promise<unknown>
-        }
-      }
-    }
-  }
+const testPlatform = vi.hoisted(() => {
   const dirname = (p: string): string => p.split('/').slice(0, -1).join('/') || '/'
-  w.window ??= {}
-  w.window.marktext ??= { env: { windowId: 1 } }
-  w.window.path ??= {
-    sep: '/',
-    join: (...parts) => parts.join('/'),
-    normalize: (p) => p,
-    basename: (p) => p.split('/').pop() ?? p,
-    dirname,
-    isAbsolute: (p) => p.startsWith('/'),
-    relative: (from, to) => to.slice(from.length + 1)
-  }
-  w.window.fileUtils ??= {
-    hasMarkdownExtension: (n) => n.endsWith('.md'),
-    pathExists: () => Promise.resolve(false),
-    move: () => Promise.resolve(),
-    outputFile: () => Promise.resolve(),
-    ensureDir: () => Promise.resolve()
-  }
-  w.window.desktop ??= {
-    ipcRenderer: { send: () => {}, on: () => {}, invoke: () => Promise.resolve(false) }
-  }
+  window.marktext ??= { env: { windowId: 1 } }
+  const platform = {
+    path: {
+      sep: '/',
+      join: (...parts) => parts.join('/'),
+      normalize: (p) => p,
+      basename: (p) => p.split('/').pop() ?? p,
+      dirname,
+      isAbsolute: (p) => p.startsWith('/'),
+      relative: (from, to) => to.slice(from.length + 1)
+    },
+    fileUtils: {
+      hasMarkdownExtension: (n) => n.endsWith('.md'),
+      pathExists: () => Promise.resolve(false),
+      move: () => Promise.resolve(),
+      outputFile: () => Promise.resolve(),
+      ensureDir: () => Promise.resolve()
+    },
+    sendChannel: () => {},
+    onEvent: () => {},
+    invokeChannel: () => Promise.resolve(false)
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 
 vi.mock('@/services/notification', () => ({
@@ -66,10 +41,10 @@ describe('sidebar name input commit', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
-    window.fileUtils.move = vi.fn().mockResolvedValue(undefined)
-    window.fileUtils.outputFile = vi.fn().mockResolvedValue(undefined)
-    window.fileUtils.ensureDir = vi.fn().mockResolvedValue(undefined)
-    window.fileUtils.pathExists = vi.fn().mockResolvedValue(false)
+    testPlatform.fileUtils.move = vi.fn().mockResolvedValue(undefined)
+    testPlatform.fileUtils.outputFile = vi.fn().mockResolvedValue(undefined)
+    testPlatform.fileUtils.ensureDir = vi.fn().mockResolvedValue(undefined)
+    testPlatform.fileUtils.pathExists = vi.fn().mockResolvedValue(false)
   })
 
   it('commits an open rename with the typed name', async() => {
@@ -79,8 +54,8 @@ describe('sidebar name input commit', () => {
 
     store.COMMIT_NAME_INPUT()
 
-    await vi.waitFor(() => expect(window.fileUtils.move).toHaveBeenCalledTimes(1))
-    expect(window.fileUtils.move).toHaveBeenCalledWith('/docs/notes.md', '/docs/renamed.md')
+    await vi.waitFor(() => expect(testPlatform.fileUtils.move).toHaveBeenCalledTimes(1))
+    expect(testPlatform.fileUtils.move).toHaveBeenCalledWith('/docs/notes.md', '/docs/renamed.md')
     await vi.waitFor(() => expect(store.renameCache).toBeNull())
   })
 
@@ -91,8 +66,8 @@ describe('sidebar name input commit', () => {
 
     store.COMMIT_NAME_INPUT()
 
-    await vi.waitFor(() => expect(window.fileUtils.outputFile).toHaveBeenCalledTimes(1))
-    expect(window.fileUtils.outputFile).toHaveBeenCalledWith('/docs/note.md', '')
+    await vi.waitFor(() => expect(testPlatform.fileUtils.outputFile).toHaveBeenCalledTimes(1))
+    expect(testPlatform.fileUtils.outputFile).toHaveBeenCalledWith('/docs/note.md', '')
   })
 
   it('drops an empty create without touching the filesystem', () => {
@@ -102,8 +77,8 @@ describe('sidebar name input commit', () => {
 
     store.COMMIT_NAME_INPUT()
 
-    expect(window.fileUtils.outputFile).not.toHaveBeenCalled()
-    expect(window.fileUtils.ensureDir).not.toHaveBeenCalled()
+    expect(testPlatform.fileUtils.outputFile).not.toHaveBeenCalled()
+    expect(testPlatform.fileUtils.ensureDir).not.toHaveBeenCalled()
     expect(store.createCache).toEqual({})
   })
 
@@ -117,7 +92,7 @@ describe('sidebar name input commit', () => {
     store.COMMIT_NAME_INPUT()
 
     await vi.waitFor(() => expect(store.renameCache).toBeNull())
-    expect(window.fileUtils.move).toHaveBeenCalledTimes(1)
+    expect(testPlatform.fileUtils.move).toHaveBeenCalledTimes(1)
   })
 
   it('submits a create only once per input session', async() => {
@@ -128,8 +103,8 @@ describe('sidebar name input commit', () => {
     store.COMMIT_NAME_INPUT()
     store.COMMIT_NAME_INPUT()
 
-    await vi.waitFor(() => expect(window.fileUtils.outputFile).toHaveBeenCalledTimes(1))
-    expect(window.fileUtils.outputFile).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(testPlatform.fileUtils.outputFile).toHaveBeenCalledTimes(1))
+    expect(testPlatform.fileUtils.outputFile).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the selection on the renamed path', async() => {
@@ -151,7 +126,7 @@ describe('sidebar name input commit', () => {
 
     store.COMMIT_NAME_INPUT()
 
-    expect(window.fileUtils.move).not.toHaveBeenCalled()
-    expect(window.fileUtils.outputFile).not.toHaveBeenCalled()
+    expect(testPlatform.fileUtils.move).not.toHaveBeenCalled()
+    expect(testPlatform.fileUtils.outputFile).not.toHaveBeenCalled()
   })
 })

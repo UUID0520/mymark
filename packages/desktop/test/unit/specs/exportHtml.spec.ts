@@ -1,33 +1,19 @@
 import { describe, it, expect, vi } from 'vitest'
 
-// `@/util/pdf` (imported transitively for `getHtmlToc`) and the export wrapper
-// reach `window.path` / `window.fileUtils` / `window.marktext` via the preload
-// bridge. Stub the surfaces the modules touch before the hoisted imports run.
 vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: {
-        sep: string
-        join?: (...parts: string[]) => string
-        resolve?: (...parts: string[]) => string
-      }
-      fileUtils?: unknown
-      marktext?: unknown
-      DIRNAME?: string
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: {
+      sep: '/',
+      join: (...parts: string[]) =>
+        parts.join('/').replace(/\/\.\//g, '/').replace(/\/{3,}/g, '//'),
+      // Some transitive helpers still expect a minimal POSIX-ish `resolve`.
+      resolve: (...parts: string[]) =>
+        parts.join('/').replace(/\/\.\//g, '/').replace(/\/{2,}/g, '/')
     }
-  }
-  w.window ??= {}
-  w.window.path ??= {
-    sep: '/',
-    join: (...parts: string[]) =>
-      parts.join('/').replace(/\/\.\//g, '/').replace(/\/{3,}/g, '//'),
-    // Some transitive helpers still expect a minimal POSIX-ish `resolve`.
-    resolve: (...parts: string[]) =>
-      parts.join('/').replace(/\/\.\//g, '/').replace(/\/{2,}/g, '/')
-  }
+  } satisfies TestPlatform)
   // The document directory relative <img> srcs and links resolve against (the
   // engine's `resolveExportImageSrc` and `resolveLocalLinkHref`).
-  w.window.DIRNAME = '/docs'
+  window.DIRNAME = '/docs'
 })
 
 import { exportStyledHTML } from '@/util/exportHtml'
@@ -340,6 +326,11 @@ describe('exportStyledHTML — text direction (issue #4553)', () => {
 })
 
 describe('exportStyledHTML — relative image paths', () => {
+  it('serializes a WebView image resource as a usable file URL', async() => {
+    const markdown = '<img src="http://mtasset.localhost/file?path=C%3A%2Fwebsite%2Fimg%20%23%25.svg&amp;mode=small&amp;v=2#mark">'
+    const out = await exportStyledHTML(NO_MUYA, markdown)
+    expect(out).toContain('src="file:///C:/website/img%20%23%25.svg?mode=small&amp;v=2#mark"')
+  })
   it('rewrites a relative img src to an absolute file:// URL (issue 230)', async() => {
     // window.DIRNAME is stubbed to '/docs', so `./a.png` resolves against it.
     const out = await exportStyledHTML(NO_MUYA, '![alt](./a.png)', {})

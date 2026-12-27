@@ -1,55 +1,33 @@
-import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-
-// `listenForMain` pulls in the layout store, which transitively imports the
-// preferences store and `@/config` (the latter reads `window.path.sep` at
-// module load). Stub the contextBridge surfaces before the hoisted imports run
-// so the store graph can load.
-vi.hoisted(() => {
-  const w = globalThis as unknown as { window?: { path?: { sep: string } } }
-  w.window ??= {}
-  w.window.path ??= { sep: '/' }
-})
 
 import { useListenForMainStore } from '@/store/listenForMain'
 import { useLayoutStore } from '@/store/layout'
 import bus from '@/bus'
 
-// `EDITOR_EDIT_ACTION('findInFolder')` routes through `layoutStore.SET_LAYOUT`,
-// which (because `showSideBar` is defined) reads `window.marktext.env`,
-// fires `window.desktop.ipcRenderer.send`, and persists the sidebar
-// visibility preference (another `ipcRenderer.send`). The renderer i18n module
-// (pulled in via the preferences store) also reads `window.desktop.ipcRenderer`
-// at import time. Provide spies for all of it.
-const win = window as unknown as {
-  desktop?: { ipcRenderer: { on: Mock; send: Mock; invoke: Mock } }
-  marktext?: { env: { windowId: number } }
-}
+const onEvent = vi.fn<NonNullable<TestPlatform['onEvent']>>()
 
 describe('listenForMain store EDITOR_EDIT_ACTION', () => {
   beforeEach(() => {
-    win.desktop = {
-      ipcRenderer: {
-        on: vi.fn(),
-        send: vi.fn(),
-        invoke: vi.fn(() => Promise.resolve(false))
-      }
+    onEvent.mockReset()
+    window.__MT_TEST_PLATFORM__ = {
+      onEvent,
+      sendChannel: vi.fn(),
+      invokeChannel: vi.fn(() => Promise.resolve(false))
     }
-    win.marktext = { env: { windowId: 1 } }
+    window.marktext = { env: { windowId: 1 } }
     setActivePinia(createPinia())
   })
 
   afterEach(() => {
-    delete win.desktop
-    delete win.marktext
+    delete window.__MT_TEST_PLATFORM__
+    delete window.marktext
     vi.clearAllMocks()
   })
 
   it('registers edit commands once across repeated setup and cleans up both sources', () => {
-    const listeners = new Set<(event: unknown, type: string) => void>()
-    const ipc = win.desktop?.ipcRenderer
-    if (!ipc) throw new Error('Missing IPC mock')
-    ipc.on.mockImplementation((_channel, listener) => {
+    const listeners = new Set<(event: unknown, ...args: unknown[]) => void>()
+    onEvent.mockImplementation((_channel, listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     })
@@ -111,7 +89,7 @@ describe('listenForMain store EDITOR_EDIT_ACTION', () => {
   it('repeated search layout requests keep the search page expanded', () => {
     const layoutStore = useLayoutStore()
     layoutStore.LISTEN_FOR_LAYOUT()
-    const listener = win.desktop?.ipcRenderer.on.mock.calls.find(
+    const listener = onEvent.mock.calls.find(
       ([channel]) => channel === 'mt::set-view-layout'
     )?.[1]
     if (!listener) throw new Error('Layout listener was not registered')

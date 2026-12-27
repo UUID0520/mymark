@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{
     CheckMenuItem, ContextMenu, Menu, MenuItem, PredefinedMenuItem, Submenu, SubmenuBuilder,
 };
 use tauri::{AppHandle, LogicalPosition, Manager, Position, WebviewWindow, Wry};
-use crate::i18n::t;
+use crate::i18n::{t, t_with};
 use crate::keyboard::KeybindingsManager;
 use crate::lock_unpoisoned;
 use crate::pandoc::PANDOC_EXPORT_FORMATS;
@@ -47,6 +47,14 @@ pub struct MenuTemplateItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submenu: Option<Vec<MenuTemplateItem>>,
 }
+
+pub const DOCUMENT_IMAGE_ITEMS: &[(&str, &str)] = &[
+    ("edit.images.copy-local", "images.copyLocal"),
+    ("edit.images.move-local", "images.moveLocal"),
+    ("edit.images.archive", "images.archive"),
+    ("edit.images.download-remote", "images.downloadRemote"),
+    ("edit.images.upload-local", "images.uploadLocal"),
+];
 
 const PARA_HEADING_ITEMS: &[(&str, &str, &str, &str)] = &[
     ("paragraphMenuItem", "paragraph.paragraph", "menu.paragraph.paragraph", "p"),
@@ -449,6 +457,7 @@ impl WindowMenuState {
         self.flags.reading_mode = reading;
         self.flags.has_document = has_document;
         self.set_checked("readOnlyModeMenuItem", reading);
+        self.set_enabled_base("file.save-copy", has_document);
         for &id in READING_MODE_IDS {
             let base = self.underlying_enabled.get(id).copied().unwrap_or(true);
             let eff = if reading { false } else { base };
@@ -480,6 +489,7 @@ pub struct AppMenuManager {
     keybindings: Arc<KeybindingsManager>,
     recent_docs: Arc<RecentDocumentsStore>,
     windows: Mutex<HashMap<String, WindowMenuState>>,
+    editor_titles: Mutex<BTreeMap<u64, String>>,
 }
 
 fn theme_item_state(
@@ -518,6 +528,7 @@ impl AppMenuManager {
             keybindings,
             recent_docs,
             windows: Mutex::new(HashMap::new()),
+            editor_titles: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -613,7 +624,7 @@ impl AppMenuManager {
     ) -> tauri::Result<Option<Menu<Wry>>> {
         let flags = PreservedMenuFlags::new(true, attach_native, false);
         if attach_native {
-            let state = self.construct_settings_state(app, flags)?;
+            let state = self.construct_settings_state(app, label, flags)?;
             let menu = state.menu.clone();
             lock_unpoisoned(&self.windows).insert(label.to_string(), state);
             Ok(menu)
@@ -635,7 +646,7 @@ impl AppMenuManager {
     ) -> tauri::Result<Option<Menu<Wry>>> {
         let flags = PreservedMenuFlags::new(false, attach_native, source_code_mode);
         if attach_native {
-            let state = self.construct_editor_state(app, flags)?;
+            let state = self.construct_editor_state(app, label, flags)?;
             let menu = state.menu.clone();
             lock_unpoisoned(&self.windows).insert(label.to_string(), state);
             Ok(menu)
@@ -649,6 +660,7 @@ impl AppMenuManager {
     fn construct_settings_state(
         &self,
         app: &AppHandle<Wry>,
+        label: &str,
         flags: PreservedMenuFlags,
     ) -> tauri::Result<WindowMenuState> {
         let mut items = HashMap::new();
@@ -664,7 +676,8 @@ impl AppMenuManager {
             .separator()
             .item(&new_item(app, "pref.selectAll", &t("menu.edit.selectAll"), true, self.keybindings.get_accelerator("edit.select-all"))?)
             .build()?;
-        let win_sub = self.build_window_submenu(app, &mut items, &mut checks)?;
+        let win_sub = self.build_window_submenu(app, label, &mut items, &mut checks)?;
+        submenus.insert("windowMenu".into(), win_sub.clone());
         let theme_sub = self.build_theme_submenu(app, &mut checks)?;
         let help_sub = self.build_help_submenu(app, &mut items)?;
 
@@ -702,6 +715,7 @@ impl AppMenuManager {
     fn construct_editor_state(
         &self,
         app: &AppHandle<Wry>,
+        label: &str,
         flags: PreservedMenuFlags,
     ) -> tauri::Result<WindowMenuState> {
         let mut items = HashMap::new();
@@ -721,7 +735,8 @@ impl AppMenuManager {
         submenus.insert("paragraphMenu".into(), para_sub.clone());
         let fmt_sub = self.build_format_submenu(app, &mut items, &mut checks)?;
         submenus.insert("formatMenu".into(), fmt_sub.clone());
-        let win_sub = self.build_window_submenu(app, &mut items, &mut checks)?;
+        let win_sub = self.build_window_submenu(app, label, &mut items, &mut checks)?;
+        submenus.insert("windowMenu".into(), win_sub.clone());
         let theme_sub = self.build_theme_submenu(app, &mut checks)?;
         let view_sub = self.build_view_submenu(app, &mut items, &mut checks)?;
         let help_sub = self.build_help_submenu(app, &mut items)?;
@@ -759,8 +774,80 @@ impl AppMenuManager {
         Ok(state)
     }
 
-    pub fn remove_window(&self, label: &str) {
+    pub fn remove_window(self: &Arc<Self>, app: &AppHandle<Wry>, label: &str, numeric_id: u64) {
         lock_unpoisoned(&self.windows).remove(label);
+        let removed = lock_unpoisoned(&self.editor_titles).remove(&numeric_id);
+        if removed.is_some() {
+            self.refresh_editor_window_menus(app);
+        }
+    }
+
+    pub fn update_editor_window(self: &Arc<Self>, app: &AppHandle<Wry>, numeric_id: u64, title: String) {
+        let changed = {
+            let menus = lock_unpoisoned(&self.windows);
+            if !menus.contains_key(&format!("editor-{numeric_id}")) {
+                return;
+            }
+            let mut windows = lock_unpoisoned(&self.editor_titles);
+            if windows.get(&numeric_id) == Some(&title) {
+                false
+            } else {
+                windows.insert(numeric_id, title);
+                true
+            }
+        };
+        if changed {
+            self.refresh_editor_window_menus(app);
+        }
+    }
+
+    fn editor_window_items(&self, label: &str) -> Vec<(String, String, bool)> {
+        lock_unpoisoned(&self.editor_titles)
+            .iter()
+            .map(|(number, title)| {
+                let current = label == format!("editor-{number}");
+                let title = if title.is_empty() {
+                    t_with("menu.window.editorWindow", &[("number", &number.to_string())])
+                } else {
+                    title.clone()
+                };
+                (format!("window.activate:{number}"), title, current)
+            })
+            .collect()
+    }
+
+    fn refresh_editor_window_menus(self: &Arc<Self>, app: &AppHandle<Wry>) {
+        let manager = Arc::clone(self);
+        let app_handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let menus: Vec<_> = lock_unpoisoned(&manager.windows)
+                .iter()
+                .filter_map(|(label, state)| {
+                    state.submenus.get("windowMenu").map(|menu| (label.clone(), menu.clone()))
+                })
+                .collect();
+            for (label, menu) in menus {
+                if let Ok(items) = menu.items() {
+                    for item in items.iter().rev().filter(|i| i.id().0.starts_with("window.activate:")) {
+                        let _ = menu.remove(item);
+                    }
+                }
+                let _ = manager.append_editor_window_items(&app_handle, &menu, &label);
+            }
+        });
+    }
+
+    fn append_editor_window_items(
+        &self,
+        app: &AppHandle<Wry>,
+        menu: &Submenu<Wry>,
+        label: &str,
+    ) -> tauri::Result<()> {
+        for (id, title, current) in self.editor_window_items(label) {
+            let item = new_check(app, &id, &title, !current, current, None)?;
+            menu.append(&item)?;
+        }
+        Ok(())
     }
 
     pub fn get_window_menu(&self, label: &str) -> Option<Menu<Wry>> {
@@ -780,9 +867,9 @@ impl AppMenuManager {
                 continue;
             }
             let built = if flags.is_settings {
-                self.construct_settings_state(app, flags.clone())
+                self.construct_settings_state(app, &label, flags.clone())
             } else {
-                self.construct_editor_state(app, flags.clone())
+                self.construct_editor_state(app, &label, flags.clone())
             };
             if let Ok(state) = built {
                 let native_menu = if flags.native_attached {
@@ -823,9 +910,9 @@ impl AppMenuManager {
                     return;
                 };
                 let built = if flags.is_settings {
-                    self.construct_settings_state(app, flags)
+                    self.construct_settings_state(app, &label, flags)
                 } else {
-                    self.construct_editor_state(app, flags)
+                    self.construct_editor_state(app, &label, flags)
                 };
                 match built {
                     Ok(state) => {
@@ -886,7 +973,7 @@ impl AppMenuManager {
                         tpl_item("pref.selectAll", t("menu.edit.selectAll"), true, kb.get_accelerator("edit.select-all")),
                     ],
                 ),
-                self.build_window_submenu_template(&flags),
+                self.build_window_submenu_template(label, &flags),
                 self.build_theme_submenu_template(),
                 self.build_help_submenu_template(),
             ];
@@ -909,7 +996,7 @@ impl AppMenuManager {
             top.push(self.build_edit_submenu_template(&flags));
             top.push(self.build_paragraph_submenu_template(&flags));
             top.push(self.build_format_submenu_template(&flags));
-            top.push(self.build_window_submenu_template(&flags));
+            top.push(self.build_window_submenu_template(label, &flags));
             top.push(self.build_theme_submenu_template());
             top.push(self.build_view_submenu_template(&flags));
             top.push(self.build_help_submenu_template());
@@ -1113,9 +1200,11 @@ impl AppMenuManager {
         let drafts = new_item(app, "file.recover-drafts", &t("drafts.title"), true, None)?;
         let save = new_item(app, "file.save", &t("menu.file.save"), true, kb.get_accelerator("file.save"))?;
         let save_as = new_item(app, "file.save-as", &t("menu.file.saveAs"), true, kb.get_accelerator("file.save-as"))?;
+        let save_copy = new_item(app, "file.save-copy", &t("menu.file.saveCopy"), true, kb.get_accelerator("file.save-copy"))?;
         let auto_save_chk = new_check(app, "file.auto-save", &t("menu.file.autoSave"), true, auto_save, None)?;
         let move_to = new_item(app, "file.move-file", &t("menu.file.moveTo"), true, kb.get_accelerator("file.move-file"))?;
         let rename = new_item(app, "file.rename-file", &t("menu.file.rename"), true, kb.get_accelerator("file.rename-file"))?;
+        let undo_file = new_item(app, "file.undo-file-operation", &t("menu.file.undoFileOperation"), true, kb.get_accelerator("file.undo-file-operation"))?;
 
         let export_html = new_item(app, "file.export-html", &t("menu.file.exportHtml"), true, None)?;
         let export_pdf = new_item(app, "file.export-file.pdf", &t("menu.file.exportPdf"), true, kb.get_accelerator("file.export-file.pdf"))?;
@@ -1140,11 +1229,13 @@ impl AppMenuManager {
         let import_it = new_item(app, "file.import", &t("menu.file.import"), true, None)?;
         let print_it = new_item(app, "file.print", &t("menu.file.print"), true, kb.get_accelerator("file.print"))?;
         let close_tab = new_item(app, "file.close-tab", &t("menu.file.closeTab"), true, kb.get_accelerator("file.close-tab"))?;
+        let reopen = new_item(app, "file.reopen-closed-document", &t("menu.file.reopenClosedDocument"), true, kb.get_accelerator("file.reopen-closed-document"))?;
         let close_win = new_item(app, "file.close-window", &t("menu.file.closeWindow"), true, kb.get_accelerator("file.close-window"))?;
         let quit = new_item(app, "file.quit", &t("menu.file.quit"), true, kb.get_accelerator("file.quit"))?;
 
         items.insert("saveMenuItem".into(), save.clone());
         items.insert("saveAsMenuItem".into(), save_as.clone());
+        items.insert("file.save-copy".into(), save_copy.clone());
         items.insert("moveToMenuItem".into(), move_to.clone());
         items.insert("file.rename-file".into(), rename.clone());
         items.insert("importMenuItem".into(), import_it.clone());
@@ -1161,16 +1252,19 @@ impl AppMenuManager {
             .separator()
             .item(&save)
             .item(&save_as)
+            .item(&save_copy)
             .item(&auto_save_chk)
             .separator()
             .item(&move_to)
             .item(&rename)
+            .item(&undo_file)
             .separator()
             .item(&export_sub)
             .item(&import_it)
             .item(&print_it)
             .separator()
             .item(&close_tab)
+            .item(&reopen)
             .item(&close_win)
             .item(&quit)
             .build()?;
@@ -1251,6 +1345,13 @@ impl AppMenuManager {
             items.insert(id.into(), item);
         }
 
+        let mut images = SubmenuBuilder::new(app, t("images.title"));
+        for &(id, label) in DOCUMENT_IMAGE_ITEMS {
+            let item = new_item(app, id, &t(label), true, None)?;
+            images = images.item(&item);
+        }
+        let images = images.build()?;
+
         edit_menu
             .separator()
             .item(&find)
@@ -1259,6 +1360,7 @@ impl AppMenuManager {
             .item(&replace)
             .separator()
             .item(&find_folder)
+            .item(&images)
             .separator()
             .item(&screenshot)
             .separator()
@@ -1367,6 +1469,7 @@ impl AppMenuManager {
     fn build_window_submenu(
         &self,
         app: &AppHandle<Wry>,
+        label: &str,
         items: &mut HashMap<String, MenuItem<Wry>>,
         checks: &mut HashMap<String, CheckMenuItem<Wry>>,
     ) -> tauri::Result<Submenu<Wry>> {
@@ -1377,10 +1480,11 @@ impl AppMenuManager {
         let zoom_out = new_item(app, "window.zoomOut", &t("menu.window.zoomOut"), true, kb.get_accelerator("window.zoomOut"))?;
         let full = new_item(app, "window.toggle-full-screen", &t("menu.window.fullScreen"), true, kb.get_accelerator("window.toggle-full-screen"))?;
         let bring = new_item(app, "window.bring-all-to-front", &t("menu.window.bringAllToFront"), true, None)?;
+        let cycle = new_item(app, "window.cycle", &t("menu.window.cycle"), true, kb.get_accelerator("window.cycle"))?;
         items.insert("minimizeMenuItem".into(), min.clone());
         checks.insert("alwaysOnTopMenuItem".into(), aot.clone());
 
-        SubmenuBuilder::new(app, t("menu.window.title"))
+        let menu = SubmenuBuilder::new(app, t("menu.window.title"))
             .item(&min)
             .item(&aot)
             .separator()
@@ -1389,7 +1493,11 @@ impl AppMenuManager {
             .separator()
             .item(&full)
             .item(&bring)
-            .build()
+            .separator()
+            .item(&cycle)
+            .build()?;
+        self.append_editor_window_items(app, &menu, label)?;
+        Ok(menu)
     }
 
     fn build_theme_submenu(
@@ -1585,16 +1693,19 @@ impl AppMenuManager {
                 tpl_separator(),
                 tpl_item("file.save", t("menu.file.save"), effective_enabled(flags, "saveMenuItem", true), kb.get_accelerator("file.save")),
                 tpl_item("file.save-as", t("menu.file.saveAs"), effective_enabled(flags, "saveAsMenuItem", true), kb.get_accelerator("file.save-as")),
+                tpl_item("file.save-copy", t("menu.file.saveCopy"), flags.has_document, kb.get_accelerator("file.save-copy")),
                 tpl_check("file.auto-save", t("menu.file.autoSave"), true, auto_save, None),
                 tpl_separator(),
                 tpl_item("file.move-file", t("menu.file.moveTo"), effective_enabled(flags, "moveToMenuItem", true), kb.get_accelerator("file.move-file")),
                 tpl_item("file.rename-file", t("menu.file.rename"), effective_enabled(flags, "file.rename-file", true), kb.get_accelerator("file.rename-file")),
+                tpl_item("file.undo-file-operation", t("menu.file.undoFileOperation"), true, kb.get_accelerator("file.undo-file-operation")),
                 tpl_separator(),
                 tpl_submenu("file.export", t("menu.file.export"), true, export_items),
                 tpl_item("file.import", t("menu.file.import"), effective_enabled(flags, "importMenuItem", true), None),
                 tpl_item("file.print", t("menu.file.print"), true, kb.get_accelerator("file.print")),
                 tpl_separator(),
                 tpl_item("file.close-tab", t("menu.file.closeTab"), true, kb.get_accelerator("file.close-tab")),
+                tpl_item("file.reopen-closed-document", t("menu.file.reopenClosedDocument"), true, kb.get_accelerator("file.reopen-closed-document")),
                 tpl_item("file.close-window", t("menu.file.closeWindow"), true, kb.get_accelerator("file.close-window")),
                 tpl_item("file.quit", t("menu.file.quit"), true, kb.get_accelerator("file.quit")),
             ],
@@ -1641,6 +1752,8 @@ impl AppMenuManager {
                 tpl_item("edit.replace", t("menu.edit.replace"), effective_enabled(flags, "replaceMenuItem", true), kb.get_accelerator("edit.replace")),
                 tpl_separator(),
                 tpl_item("edit.find-in-folder", t("menu.edit.findInFolder"), true, kb.get_accelerator("edit.find-in-folder")),
+                tpl_submenu("edit.images", t("images.title"), true, DOCUMENT_IMAGE_ITEMS.iter()
+                    .map(|&(id, label)| tpl_item(id, t(label), true, None)).collect()),
                 tpl_separator(),
                 tpl_item("edit.screenshot", t("menu.edit.screenshot"), effective_enabled(flags, "screenshotMenuItem", true), kb.get_accelerator("edit.screenshot")),
                 tpl_separator(),
@@ -1732,13 +1845,9 @@ impl AppMenuManager {
         )
     }
 
-    fn build_window_submenu_template(&self, flags: &PreservedMenuFlags) -> MenuTemplateItem {
+    fn build_window_submenu_template(&self, label: &str, flags: &PreservedMenuFlags) -> MenuTemplateItem {
         let kb = &self.keybindings;
-        tpl_submenu(
-            "window",
-            t("menu.window.title"),
-            true,
-            vec![
+        let mut items = vec![
                 tpl_item("window.minimize", t("menu.window.minimize"), true, kb.get_accelerator("window.minimize")),
                 tpl_check("window.toggle-always-on-top", t("menu.window.alwaysOnTop"), true, flags.always_on_top, kb.get_accelerator("window.toggle-always-on-top")),
                 tpl_separator(),
@@ -1747,8 +1856,13 @@ impl AppMenuManager {
                 tpl_separator(),
                 tpl_item("window.toggle-full-screen", t("menu.window.fullScreen"), true, kb.get_accelerator("window.toggle-full-screen")),
                 tpl_item("window.bring-all-to-front", t("menu.window.bringAllToFront"), true, None),
-            ],
-        )
+                tpl_separator(),
+                tpl_item("window.cycle", t("menu.window.cycle"), true, kb.get_accelerator("window.cycle")),
+        ];
+        items.extend(self.editor_window_items(label).into_iter().map(|(id, title, current)| {
+            tpl_check(&id, title, !current, current, None)
+        }));
+        tpl_submenu("window", t("menu.window.title"), true, items)
     }
 
     fn build_theme_submenu_template(&self) -> MenuTemplateItem {
@@ -2041,8 +2155,13 @@ mod tests {
             "settings-1".into(),
             WindowMenuState::empty(PreservedMenuFlags::new(true, false, false)),
         );
+        mgr.editor_titles.lock().unwrap().extend([(1, "First.md".into()), (2, "Second.md".into())]);
 
         let initial = mgr.get_application_menu_template("editor-1");
+        let window_menu = find_item(&initial, "window").unwrap().submenu.as_deref().unwrap();
+        assert_eq!(find_item(window_menu, "window.activate:1").unwrap().checked, Some(true));
+        assert_eq!(find_item(window_menu, "window.activate:2").unwrap().label.as_deref(), Some("Second.md"));
+        assert!(find_item(window_menu, "window.cycle").unwrap().accelerator.is_some());
         let expected_top = if cfg!(target_os = "macos") { 9 } else { 10 };
         assert_eq!(initial.len(), expected_top);
         let expected_settings_top = if cfg!(target_os = "macos") { 5 } else { 7 };
@@ -2054,6 +2173,10 @@ mod tests {
         let file_menu = find_item(&initial, "file").unwrap();
         let file_items = file_menu.submenu.as_deref().unwrap();
         assert!(find_item(file_items, "file.preferences").is_none());
+        let reopen = find_item(file_items, "file.reopen-closed-document").unwrap();
+        let table = find_item(&initial, "paragraph.table").unwrap();
+        assert!(reopen.accelerator.is_some());
+        assert_ne!(reopen.accelerator, table.accelerator);
         if !cfg!(target_os = "macos") {
             let settings_item = initial.last().unwrap();
             assert_eq!(settings_item.id.as_deref(), Some("file.preferences"));

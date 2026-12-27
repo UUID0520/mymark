@@ -33,6 +33,9 @@
         <pre>{{ picgoDebugInfo }}</pre>
       </details>
     </section>
+    <setting-note v-if="currentUploader === 'picgoApp'">
+      {{ t('preferences.image.uploader.picgoAppHelp') }}
+    </setting-note>
     <section
       v-if="currentUploader === 'cliScript'"
       class="script"
@@ -48,6 +51,20 @@
         :on-change="saveScript"
       />
     </section>
+    <el-button
+      :loading="uploadTestPending"
+      @click="runUploadTest"
+    >
+      {{ t('preferences.image.uploader.testUpload') }}
+    </el-button>
+    <setting-note>{{ t('preferences.image.uploader.testUploadHelp') }}</setting-note>
+    <p
+      v-if="uploadTestResult"
+      role="status"
+      class="upload-test-result"
+    >
+      {{ uploadTestResult }}
+    </p>
   </div>
 </template>
 
@@ -57,7 +74,7 @@ import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
 import { usePreferencesStore } from '@/store/preferences'
 import { isFileExecutable } from '@/util/fileSystem'
-import { commandExists, platform } from '@/platform'
+import { commandExists, invokeChannel, platform } from '@/platform'
 import { preferenceLabel } from '@/prefComponents/registry'
 import CurSelect from '@/prefComponents/common/select/index.vue'
 import TextBox from '@/prefComponents/common/textBox/index.vue'
@@ -81,6 +98,8 @@ const lastDetectionTime = ref<string | null>(null)
 const lastSuccessTime = ref<string | null>(null)
 const consecutiveFailures = ref(0)
 const isPageVisible = ref(true)
+const uploadTestPending = ref(false)
+const uploadTestResult = ref('')
 let detectionTimer: ReturnType<typeof setTimeout> | undefined
 let detectionGeneration = 0
 
@@ -105,6 +124,27 @@ const setCurrentUploader = (value: string | number | boolean): void => {
   preferenceStore.SET_USER_DATA({ type: 'currentUploader', value })
 }
 const formatDetectionTime = (time: string): string => new Date(time).toLocaleString(locale.value)
+
+const runUploadTest = async (): Promise<void> => {
+  if (uploadTestPending.value) return
+  const preferences = { currentUploader: currentUploader.value, cliScript: prefCliScript.value }
+  uploadTestPending.value = true
+  uploadTestResult.value = ''
+  try {
+    const url = await invokeChannel('mt::uploader::test', preferences)
+    if (preferences.currentUploader === currentUploader.value && preferences.cliScript === prefCliScript.value) {
+      uploadTestResult.value = t('preferences.image.uploader.testSucceeded', { url })
+    }
+  } catch (error) {
+    if (preferences.currentUploader === currentUploader.value && preferences.cliScript === prefCliScript.value) {
+      uploadTestResult.value = t('preferences.image.uploader.testFailed', { reason: String(error) })
+    }
+  } finally {
+    uploadTestPending.value = false
+  }
+}
+
+watch([currentUploader, prefCliScript], () => { uploadTestResult.value = '' })
 
 const testPicgo = async(): Promise<void> => {
   if (isDetecting.value) return
@@ -188,6 +228,7 @@ onUnmounted(() => {
 
 <style scoped>
 .pref-image-uploader { color: var(--editorColor); font-size: 14px; }
+.upload-test-result { overflow-wrap: anywhere; user-select: text; }
 .debug-info { margin-top: 16px; }
 .debug-info summary { cursor: pointer; }
 .debug-info pre {

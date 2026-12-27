@@ -1,53 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
-import { matchSupportedLanguage } from '../../../src/common/i18n'
-
-interface MockI18nUtils {
-  loadTranslations: Mock
-}
-
-const win = window as unknown as { i18nUtils?: MockI18nUtils }
-
-describe('common/i18n matchSupportedLanguage (en & zh-CN)', () => {
-  it('returns the locale itself when exactly supported', () => {
-    expect(matchSupportedLanguage('zh-CN')).toBe('zh-CN')
-    expect(matchSupportedLanguage('en')).toBe('en')
-  })
-
-  it('returns null for an empty locale', () => {
-    expect(matchSupportedLanguage('')).toBeNull()
-  })
-
-  it('falls back to the primary subtag for English regions', () => {
-    expect(matchSupportedLanguage('en-GB')).toBe('en')
-    expect(matchSupportedLanguage('en-US')).toBe('en')
-  })
-
-  it('maps every Chinese variant to zh-CN', () => {
-    expect(matchSupportedLanguage('zh')).toBe('zh-CN')
-    expect(matchSupportedLanguage('zh-SG')).toBe('zh-CN')
-    expect(matchSupportedLanguage('zh-Hans')).toBe('zh-CN')
-    expect(matchSupportedLanguage('zh-TW')).toBe('zh-CN')
-    expect(matchSupportedLanguage('zh-HK')).toBe('zh-CN')
-    expect(matchSupportedLanguage('zh-MO')).toBe('zh-CN')
-    expect(matchSupportedLanguage('zh-Hant')).toBe('zh-CN')
-    expect(matchSupportedLanguage('zh-Hant-TW')).toBe('zh-CN')
-  })
-
-  it('returns null for languages outside en and zh-CN', () => {
-    expect(matchSupportedLanguage('de-AT')).toBeNull()
-    expect(matchSupportedLanguage('ja-JP')).toBeNull()
-    expect(matchSupportedLanguage('pt-PT')).toBeNull()
-    expect(matchSupportedLanguage('sv-SE')).toBeNull()
-    expect(matchSupportedLanguage('xx-YY')).toBeNull()
-  })
-})
 
 describe('renderer i18n language loading', () => {
   let loadTranslations: Mock
 
   beforeEach(() => {
     vi.resetModules()
-    loadTranslations = vi.fn((locale: string) => ({
+    loadTranslations = vi.fn(async(locale: string) => ({
       locale,
       menu: {
         file: {
@@ -55,11 +13,11 @@ describe('renderer i18n language loading', () => {
         }
       }
     }))
-    win.i18nUtils = { loadTranslations }
+    window.__MT_TEST_PLATFORM__ = { i18nAPI: { loadTranslations } }
   })
 
   afterEach(() => {
-    delete win.i18nUtils
+    delete window.__MT_TEST_PLATFORM__
   })
 
   it('does not reload the default English locale', async() => {
@@ -87,11 +45,6 @@ describe('renderer i18n language loading', () => {
 describe('renderer i18n malformed-message resilience (issue #4046)', () => {
   beforeEach(() => {
     vi.resetModules()
-    win.i18nUtils = { loadTranslations: vi.fn() }
-  })
-
-  afterEach(() => {
-    delete win.i18nUtils
   })
 
   interface TestComposer {
@@ -123,45 +76,34 @@ describe('renderer i18n malformed-message resilience (issue #4046)', () => {
 })
 
 describe('language notification after lazy translation loading', () => {
-  const originalDesktop = Object.getOwnPropertyDescriptor(window, 'desktop')
-
   afterEach(() => {
-    delete win.i18nUtils
-    if (originalDesktop) Object.defineProperty(window, 'desktop', originalDesktop)
-    else Reflect.deleteProperty(window, 'desktop')
+    delete window.__MT_TEST_PLATFORM__
     vi.restoreAllMocks()
   })
 
-  it.each(['language-changed', 'mt::current-language'])(
-    'waits for translations before broadcasting %s',
-    async(channel) => {
+  it(
+    'waits for translations before broadcasting the new language',
+    async() => {
       vi.resetModules()
       let finish!: (translation: Record<string, unknown>) => void
-      win.i18nUtils = {
-        loadTranslations: vi.fn(
-          () =>
-            new Promise((resolve) => {
-              finish = resolve
-            })
-        )
+      const handlers = new Map<string, (_event: unknown, ...args: unknown[]) => void>()
+      window.__MT_TEST_PLATFORM__ = {
+        i18nAPI: {
+          loadTranslations: vi.fn(
+            () =>
+              new Promise<Record<string, unknown>>((resolve) => {
+                finish = resolve
+              })
+          )
+        },
+        onEvent: (name, handler) => handlers.set(name, handler),
+        invokeChannel: vi.fn(async() => 'en')
       }
-      const handlers = new Map<string, (_event: unknown, locale: string) => unknown>()
-      Object.defineProperty(window, 'desktop', {
-        configurable: true,
-        value: {
-          ipcRenderer: {
-            on: (name: string, handler: (_event: unknown, locale: string) => unknown) =>
-              handlers.set(name, handler),
-            send: vi.fn(),
-            invoke: vi.fn(async() => 'en')
-          }
-        }
-      })
       const { getCurrentLanguage, t } = await import('../../../src/renderer/src/i18n')
       const { default: bus } = await import('../../../src/renderer/src/bus')
       const notify = vi.spyOn(bus, 'emit')
-      const handler = handlers.get(channel)
-      if (!handler) throw new Error(`Missing handler for ${channel}`)
+      const handler = handlers.get('language-changed')
+      if (!handler) throw new Error('Missing language-changed handler')
       const pending = handler(undefined, 'zh-CN')
       expect(getCurrentLanguage()).toBe('en')
       expect(notify).not.toHaveBeenCalled()

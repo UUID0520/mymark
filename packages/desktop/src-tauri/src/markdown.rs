@@ -262,12 +262,7 @@ pub fn write_markdown_file_returning_baseline(
     content: &str,
     options: &SaveFormatState,
 ) -> Result<DiskBaseline, String> {
-    let output_text = if options.adjust_line_ending_on_save {
-        convert_line_endings(content, &options.line_ending)
-    } else {
-        content.to_string()
-    };
-    let bytes = encode_string(&output_text, &options.encoding)?;
+    let bytes = encode_markdown_for_save(content, options)?;
     atomic_write_bytes(pathname, &bytes)?;
     let mtime_ms = fs::metadata(pathname)
         .map(|m| system_time_ms(m.modified()))
@@ -278,6 +273,20 @@ pub fn write_markdown_file_returning_baseline(
         mtime_ms,
         raw_sha256: content_sha256_bytes(&bytes),
     })
+}
+
+pub fn write_markdown_copy(path: &Path, content: &str, format: &SaveFormatState) -> Result<(), String> {
+    let bytes = encode_markdown_for_save(content, format)?;
+    crate::filesystem::atomic_write_new_bytes(path, &bytes)
+}
+
+fn encode_markdown_for_save(content: &str, options: &SaveFormatState) -> Result<Vec<u8>, String> {
+    let output_text = if options.adjust_line_ending_on_save {
+        convert_line_endings(content, &options.line_ending)
+    } else {
+        content.to_string()
+    };
+    encode_string(&output_text, &options.encoding)
 }
 
 #[allow(dead_code)]
@@ -314,6 +323,25 @@ mod tests {
         let missing = DiskBaseline::Missing { exists: false };
         assert!(!missing.exists());
         assert_eq!(missing.raw_sha256(), None);
+    }
+
+    #[test]
+    fn save_copy_keeps_the_document_format_and_refuses_existing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.md");
+        let copy = dir.path().join("copy.md");
+        fs::write(&original, "original content").unwrap();
+        let format = SaveFormatState {
+            encoding: FileEncoding { encoding: "utf8".into(), is_bom: true },
+            line_ending: "crlf".into(),
+            adjust_line_ending_on_save: true,
+            trim_trailing_newline: 0,
+        };
+        let dirty = "unsaved content\n";
+        assert!(write_markdown_copy(&original, dirty, &format).is_err());
+        write_markdown_copy(&copy, dirty, &format).unwrap();
+        assert_eq!(fs::read(&copy).unwrap(), b"\xef\xbb\xbfunsaved content\r\n");
+        assert_eq!(fs::read_to_string(&original).unwrap(), "original content");
     }
 
     #[test]

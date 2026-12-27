@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
-  Object.assign(window, { path: { sep: '/' }, DIRNAME: '/docs' })
+  Object.assign(window, {
+    DIRNAME: '/docs'
+  })
+  window.__MT_TEST_PLATFORM__ = {
+    path: { sep: '/' }
+  }
 })
 
 import { MarkdownToHtml } from '@muyajs/core'

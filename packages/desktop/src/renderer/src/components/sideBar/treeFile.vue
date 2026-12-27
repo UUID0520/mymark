@@ -37,6 +37,7 @@ import { usePreferencesStore } from '@/store/preferences'
 import FileIcon from './icon.vue'
 import { showContextMenu } from '../../contextMenu/sideBar'
 import bus from '../../bus'
+import { fileLinkHref } from '@/util/fileLink'
 import { renameSelectionEnd } from './renameKey'
 import { useTreeRow } from './rowRegistry'
 import type { TreeFileNode } from './types'
@@ -86,8 +87,9 @@ const handleFileClick = (event: MouseEvent): void => {
 }
 
 const handleFileDblClick = (): void => {
-  if (!props.file.isMarkdown) return
-  editorStore.FOCUS_FILE(props.file.pathname)
+  const { isMarkdown, pathname } = props.file
+  if (isMarkdown) editorStore.FOCUS_FILE(pathname)
+  else editorStore.FORMAT_LINK_CLICK({ data: { href: fileLinkHref(pathname) }, dirname: '' })
 }
 
 const noop = (): void => {}

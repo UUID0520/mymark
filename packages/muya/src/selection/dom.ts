@@ -85,13 +85,17 @@ function caretAt(doc: Document, x: number, y: number): { node: Node; offset: num
     return range ? { node: range.startContainer, offset: range.startOffset } : null;
 }
 
+export function endpointAtPoint(doc: Document, x: number, y: number): IAnchorFocusInfo | null {
+    const caret = caretAt(doc, x, y);
+    return caret ? resolveEndpoint(caret.node, caret.offset) : null;
+}
+
 export function lineAtPoint(
     doc: Document,
     x: number,
     y: number,
 ): { block: Content; start: number; end: number } | null {
-    const caret = caretAt(doc, x, y);
-    const clicked = caret && resolveEndpoint(caret.node, caret.offset);
+    const clicked = endpointAtPoint(doc, x, y);
     if (!clicked)
         return null;
 

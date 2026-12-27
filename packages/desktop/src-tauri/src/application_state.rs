@@ -833,15 +833,7 @@ pub struct DraftSummary {
 }
 
 pub fn save_draft_copy(path: &Path, markdown: &str) -> Result<(), String> {
-    use std::io::Write;
-    let dir = path.parent().ok_or("Missing draft destination")?;
-    let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
-    temp.write_all(markdown.as_bytes())
-        .map_err(|e| e.to_string())?;
-    temp.as_file().sync_all().map_err(|e| e.to_string())?;
-    temp.persist_noclobber(path)
-        .map_err(|e| e.error.to_string())?;
-    Ok(())
+    crate::filesystem::atomic_write_new_bytes(path, markdown.as_bytes())
 }
 
 impl RecoveryStore {
@@ -1304,6 +1296,7 @@ impl DocumentRegistry {
         id: &str,
         saved_revision: i64,
         saved_snapshot: DocumentSnapshot,
+        captured_markdown: &str,
         saved_markdown: &str,
     ) -> Result<(), String> {
         let current = self
@@ -1318,6 +1311,10 @@ impl DocumentRegistry {
             DocumentContentState::Disk { baseline } => baseline.clone(),
             _ => return Err("Saved snapshot missing disk baseline".to_string()),
         };
+        if current.markdown == captured_markdown && captured_markdown != saved_markdown {
+            current.markdown = saved_markdown.to_owned();
+            current.revision += 1;
+        }
         let text_hash = content_sha256_bytes(saved_markdown.as_bytes());
         current.saved = Some(SavedDocument {
             snapshot: saved_snapshot.clone(),
@@ -1886,6 +1883,7 @@ impl CheckpointService {
         window_id: &str,
         document: DocumentSnapshot,
         markdown: String,
+        tab_index: Option<usize>,
     ) -> Result<PersistResult, String> {
         if self.get_window(window_id).is_none() || !self.contexts.contains_key(window_id) {
             return Err("Unknown window".to_string());
@@ -1899,6 +1897,12 @@ impl CheckpointService {
         };
         self.documents.register(window_id, document, markdown, &reg)?;
         self.refresh_documents(window_id)?;
+        if let (Some(index), Some(mut snapshot)) = (tab_index, self.get_window(window_id)) {
+            if let Some(document) = snapshot.documents.pop() {
+                snapshot.documents.insert(index.min(snapshot.documents.len()), document);
+                self.replace_window(snapshot);
+            }
+        }
         Ok(self.persist_result(window_id))
     }
 
@@ -2010,11 +2014,12 @@ impl CheckpointService {
         document_id: &str,
         saved_revision: i64,
         snapshot: DocumentSnapshot,
+        captured_markdown: &str,
         markdown: &str,
     ) -> PersistResult {
         if self
             .documents
-            .mark_saved(document_id, saved_revision, snapshot, markdown)
+            .mark_saved(document_id, saved_revision, snapshot, captured_markdown, markdown)
             .is_err()
         {
             return PersistResult::Failed {
@@ -2689,7 +2694,7 @@ mod tests {
             view: None,
         };
         assert!(matches!(
-            svc.finish_document_save(&win_id, &doc_id, 1, saved_snap, "# Draft"),
+            svc.finish_document_save(&win_id, &doc_id, 1, saved_snap, "# Draft", "# Draft"),
             PersistResult::Persisted { .. }
         ));
 

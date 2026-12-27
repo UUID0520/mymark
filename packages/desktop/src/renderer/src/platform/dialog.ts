@@ -1,13 +1,8 @@
 import type { SaveDialogRequest } from '@shared/types/ipc'
 import { invokeChannel } from './ipc'
-import { getNonTauriWindow } from './runtime'
+import { getTestPlatform } from './runtime'
 
-const getTestDialog = (): Partial<DesktopDialogAPI> | undefined => {
-  const testWin = getNonTauriWindow()
-  if (!testWin) return undefined
-  const bridge = testWin.__MT_TEST_PLATFORM__?.dialog as Partial<DesktopDialogAPI> | undefined
-  return bridge ?? testWin.desktop?.dialog
-}
+const getTestDialog = () => getTestPlatform()?.dialog
 
 export const dialogAPI: DesktopDialogAPI = {
   showSave: (request: SaveDialogRequest) => {

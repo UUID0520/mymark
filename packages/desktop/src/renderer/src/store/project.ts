@@ -309,6 +309,15 @@ export const useProjectStore = defineStore('project', () => {
 
   function LISTEN_FOR_LOAD_PROJECT(): void {
     onEvent('mt::project-roots-changed', (_e, snapshot) => APPLY_ROOTS(snapshot))
+    onEvent('mt::user-preference', (_e, patch) => {
+      if (!patch || typeof patch !== 'object' ||
+        !['treeShowHidden', 'treeShowNonMarkdown', 'treePathExcludePatterns'].some(key => key in patch)) return
+      for (const root of roots.value) {
+        void invokeChannel('mt::project-retry-root', root.key, true).catch((error: unknown) => {
+          console.error('Unable to refresh the file tree:', error)
+        })
+      }
+    })
   }
 
   function LISTEN_FOR_UPDATE_PROJECT(): void {

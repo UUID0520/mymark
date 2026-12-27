@@ -1,4 +1,10 @@
 {
+  "fileHistory": {
+    "copyName": "{name} 副本",
+    "copyExists": "请选择其他名称来保存独立副本。",
+    "undoConflict": "原路径已被占用：{path}",
+    "undoMissing": "找不到已移动的文件或文件夹：{path}"
+  },
   "drafts": {
     "title": "恢复未保存草稿",
     "search": "搜索文稿名或路径",
@@ -32,6 +38,47 @@
     "move": "迁移图片目录",
     "note": "保留原图时只更新必要的相对路径。迁移目录前请确认项目外没有其他引用。"
   },
+  "images": {
+    "title": "文稿图片",
+    "copySelected": "复制图片",
+    "moveSelected": "移动或重命名图片…",
+    "trashSelected": "将图片移到回收站…",
+    "removeReference": "移除图片引用",
+    "uploadSelected": "上传图片",
+    "copyLocal": "复制所有本地图片…",
+    "moveLocal": "移动所有本地图片…",
+    "archive": "收集所有图片…",
+    "downloadRemote": "下载所有网络图片…",
+    "uploadLocal": "上传所有本地图片",
+    "pickFolder": "选择图片目标文件夹",
+    "confirmTrash": "要将此图片移至回收站，并移除本文中的图片引用吗？其他文稿可能仍在使用此图片。\n\n{path}",
+    "confirmMove": "要移动图片文件并更新本文中的图片引用吗？项目中其他文稿使用的图片将保留在原处。",
+    "moveConfirm": "移动图片",
+    "processing": "正在处理文稿图片…",
+    "summary": "成功处理 {succeeded} 张，失败 {failed} 张。",
+    "noImages": "没有符合此操作的图片。",
+    "retry": "重试上传失败的图片",
+    "uploadFallback": "图片上传失败。正在将图片保存到设置中的图片文件夹。{reason}",
+    "errors": {
+      "saveFirst": "请先保存文稿，再管理图片文件。",
+      "selectionChanged": "请重新选择图片后重试。",
+      "notLocalImage": "本地图片不存在或格式不受支持。",
+      "symlink": "此图片是符号链接，文件已保留在原处。",
+      "shared": "其他文稿可能使用此图片，文件已保留在原处。",
+      "unsupportedReference": "无法在文稿中定位此图片的来源。",
+      "missingFolder": "请选择已有的图片目标文件夹。",
+      "conflict": "目标位置已有图片，请选择其他名称。",
+      "download": "图片下载失败。",
+      "downloadType": "服务器返回的图片格式不受支持。",
+      "uploaderMissing": "请在图片设置中选择上传器。",
+      "invalidUploadUrl": "上传器没有返回 HTTP 或 HTTPS 图片地址。",
+      "uploadTimeout": "上传器未在 30 秒内完成。",
+      "sourceChanged": "处理过程中原图发生了变化，原图已保留。",
+      "referenceWrite": "无法保存更新后的图片引用，原图已保留。",
+      "cleanupReferences": "MyMark 已保留原图，请检查文稿中的图片引用。",
+      "documentChanged": "处理图片时文稿发生了变化，请检查图片引用。"
+    }
+  },
   "menu": {
     "settings": "设置",
     "counter": {
@@ -51,9 +98,11 @@
       "clearRecentlyUsed": "清除最近使用",
       "save": "保存",
       "saveAs": "另存为…",
+      "saveCopy": "保存副本…",
       "autoSave": "自动保存",
       "moveTo": "移动到",
       "rename": "重命名",
+      "undoFileOperation": "撤销上次文件操作",
       "export": "导出",
       "exportHtml": "导出为 HTML",
       "exportPdf": "导出为 PDF",
@@ -62,6 +111,7 @@
       "import": "导入",
       "print": "打印",
       "closeTab": "关闭标签页",
+      "reopenClosedDocument": "重新打开关闭的文档",
       "closeWindow": "关闭窗口",
       "quit": "退出",
       "addFolder": "添加文件夹…"
@@ -128,6 +178,8 @@
       "resetZoom": "重置缩放",
       "fullScreen": "全屏",
       "bringAllToFront": "将所有窗口置于前台",
+      "cycle": "切换到下一个窗口",
+      "editorWindow": "编辑器窗口 {number}",
       "alwaysOnTop": "总是在最前面"
     },
     "help": {
@@ -444,7 +496,10 @@
       "jpeg": "JPEG（体积更小）",
       "width": "图片宽度：",
       "scale": "清晰度：",
-      "padding": "内边距"
+      "padding": "内边距",
+      "quality": "JPEG 质量",
+      "requiresNewerMac": "导出图片需要 macOS 11 或更新版本。",
+      "tooLarge": "文档过大，无法以当前宽度和缩放比例导出为图片。"
     },
     "options": {
       "pageSizes": {
@@ -460,11 +515,6 @@
         "none": "无",
         "singleCell": "单元格",
         "threeCells": "三个单元格"
-      },
-      "headerFooterStyles": {
-        "default": "默认",
-        "simple": "简单",
-        "styled": "样式化"
       },
       "themes": {
         "academic": "学术",
@@ -553,8 +603,10 @@
         "showOpenedFiles": "显示已打开文件",
         "autoReveal": "在侧边栏中定位当前文件",
         "openFilesInPreviewMode": "单击侧栏文件时复用预览标签页；编辑或双击后保留该标签页",
+        "showHidden": "显示隐藏文件和文件夹",
+        "showNonMarkdown": "显示非 Markdown 文件",
         "excludePatterns": "文件树排除规则",
-        "excludePatternsNotes": "匹配任意 glob 规则的路径将从文件树中排除。按 Enter 添加规则，点击 × 删除；规则内的逗号会保留。重新打开文件夹以完整应用更改。",
+        "excludePatternsNotes": "匹配任意 glob 规则的路径将从文件树中排除。按 Enter 添加规则，点击 × 删除。规则内的逗号会保留。",
         "removePattern": "删除",
         "newPattern": "新增排除规则",
         "patternExample": "例如：**/drafts/** 或 *.tmp",
@@ -647,10 +699,12 @@
     },
     "image": {
       "title": "图片",
+      "dotPrefix": "在相对图片路径前加上 ./",
+      "escapeUrls": "对图片路径中的空格和括号进行百分号编码",
       "actions": {
         "upload": "上传到云端",
         "folder": "复制到文件夹",
-        "path": "使用绝对路径"
+        "path": "使用原图片文件"
       },
       "folderSetting": {
         "title": "文件夹设置",
@@ -666,6 +720,11 @@
       },
       "uploader": {
         "title": "图片上传器",
+        "picgoAppHelp": "请启动 PicGo，并在 36677 端口启用本地服务。",
+        "testUpload": "测试图片上传",
+        "testUploadHelp": "将自动生成的测试图片发送到所选上传器。",
+        "testSucceeded": "测试上传成功。{url}",
+        "testFailed": "测试上传失败。{reason}",
         "picgoNotInstalled": "PicGo-Core 未安装",
         "picgoInstalled": "PicGo-Core 已安装",
         "picgoDetectionFailed": "PicGo-Core 检测失败",
@@ -690,6 +749,7 @@
         "scriptLocation": "脚本位置",
         "services": {
           "picgo": "PicGo-Core",
+          "picgoApp": "PicGo 桌面版",
           "cliScript": "CLI 脚本"
         },
         "pleaseInstall": "请安装",
@@ -986,6 +1046,9 @@
     "ok": "确定"
   },
   "dialog": {
+    "createLinkedFile": "创建文件",
+    "createLinkedFileMessage": "创建并打开链接指向的文件吗？\n{path}",
+    "createLinkedFileFailed": "无法创建链接指向的文件",
     "moveToTrash": "确定要将“{name}”移到回收站吗？",
     "cancel": "取消",
     "changesWillBeLost": "更改将丢失",
@@ -1044,6 +1107,7 @@
       "saveTitle": "保存文档以使用相对图片目录",
       "saveMessage": "保存文档后，图片将存入配置的相对目录。取消保存将把图片存入全局图片目录。",
       "saveDocumentFolderMessage": "保存文稿后，图片将存入该文稿指定的目录。取消将退出本次插入。",
+      "saveFilenameAssetsMessage": "保存文稿后，将按文稿名称创建图片目录。取消将退出本次插入。",
       "failed": "图片插入失败",
       "documentFolderInvalid": "请在文稿的 typora-copy-images-to 字段填写有效的本地目录。",
       "documentFolderSaveRequired": "请保存文稿，再将图片插入指定目录。",

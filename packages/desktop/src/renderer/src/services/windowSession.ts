@@ -124,27 +124,9 @@ class WindowSession {
         if (!edit) return
         file.lastSavedMarkdown = edit.savedMarkdown
         file.acceptedDiskSha256 = undefined
-        const observed = this._observed.get(file.id)
-        if (observed) {
-          observed.revision = Math.max(observed.revision, contentRevision)
-          observed.markdown = edit.markdown
-          observed.pending = false
-        }
-        // A local edit arriving after the native checkpoint must win over the returned snapshot.
-        if (file.markdown !== edit.previous) {
-          this._schedule()
-          return
-        }
-        file.markdown = edit.markdown
-        file.isSaved = document.content.kind === 'disk'
-        file.blocks = undefined
-        if (file.id === this._editor.currentFile?.id) {
-          bus.emit('file-changed', {
-            id: file.id, markdown: edit.markdown, cursor: file.cursor, history: file.history,
-            muyaIndexCursor: file.muyaIndexCursor, scrollTop: file.scrollTop, isReload: true
-          })
-          bus.emit('invalidate-image-cache')
-        }
+        this._applyImageReferences(file, edit.previous, edit.markdown, contentRevision)
+        file.isSaved = file.markdown === edit.markdown && document.content.kind === 'disk'
+        this._schedule()
       }),
       onEvent('mt::state::context-changed', (_event, initialized) => {
         void this._applyInitialization(initialized, true).catch((error) => this._failure(error))
@@ -383,13 +365,13 @@ class WindowSession {
       (intent?.preview ?? options.preview ?? false) && this._preferences.openFilesInPreviewMode
     if (typeof options.requestId === 'number')
       this._editor.SETTLE_SIDEBAR_OPEN(options.requestId, file.pathname)
-    if (payload.selected && !renaming)
-      this._editor.UPDATE_CURRENT_FILE(file)
-    else {
-      if (payload.selected) this._deferredSelection = file.id
-      this._editor.tabs.push(file)
+    if (options.tabIndex !== undefined || !payload.selected || renaming) {
+      this._editor.tabs.splice(options.tabIndex ?? this._editor.tabs.length, 0, file)
       this._editor.updateTabIdToIndex()
     }
+    if (payload.selected && !renaming)
+      this._editor.UPDATE_CURRENT_FILE(file)
+    else if (payload.selected) this._deferredSelection = file.id
     const focus = this._editor.TAKE_OPEN_INTENT(file.pathname)
     if (focus === true && !renaming) bus.emit('editor-focus')
     else if (focus === false && !renaming)
@@ -558,40 +540,71 @@ class WindowSession {
     if (!file || result.document.resource.kind !== 'file') return
     if ((this._serverRevision.get(file.id) ?? -1) > result.metadataRevision) return
     this._serverRevision.set(file.id, result.metadataRevision)
-    file.pathname = result.document.resource.location.path
-    file.filename = result.document.title
-    file.isPendingCreation = false
+    const directoryChanged = platformPath.dirname(file.pathname) !== platformPath.dirname(result.document.resource.location.path)
+    this._applyResource(file, result.document)
     file.diskConflict = false
     file.diskMissing = false
     const baseline = { markdown: result.savedMarkdown, format: JSON.stringify(result.savedFormat) }
     file.lastSavedMarkdown = baseline.markdown
+    if (result.previousMarkdown != null) {
+      this._applyImageReferences(file, result.previousMarkdown, result.savedMarkdown, result.contentRevision)
+    } else if (directoryChanged && file.id === this._editor.currentFile?.id) {
+      bus.emit('invalidate-image-cache')
+    }
     file.isSaved =
       file.markdown === baseline.markdown && JSON.stringify(getOptionsFromState(file)) === baseline.format
-    if (this._editor.currentFile?.id === file.id) window.DIRNAME = platformPath.dirname(file.pathname)
     this._schedule()
   }
 
+  private _applyImageReferences(file: IFileState, previous: string, markdown: string, revision: number): void {
+    const observed = this._observed.get(file.id)
+    if (observed) {
+      observed.revision = Math.max(observed.revision, revision)
+      observed.markdown = markdown
+      observed.pending = false
+    }
+    // The renderer can have edits that arrived after the native checkpoint.
+    if (file.markdown !== previous) return
+    file.markdown = markdown
+    file.blocks = undefined
+    if (file.id === this._editor.currentFile?.id) {
+      bus.emit('file-changed', {
+        id: file.id, markdown, cursor: file.cursor, history: file.history,
+        muyaIndexCursor: file.muyaIndexCursor, scrollTop: file.scrollTop, isReload: true
+      })
+      bus.emit('invalidate-image-cache')
+    }
+  }
+
   private async _save(id: string, saveAs = false): Promise<SaveDocumentResult> {
-    const checkpoint = await this._flush()
-    if (
-      !this._context ||
-      (checkpoint.status !== 'persisted' && checkpoint.reason !== 'storage-unavailable')
-    )
-      return { status: 'failed' }
-    const result = await invokeChannel(
-      'mt::state::save-document',
-      this._context.contextToken,
-      id,
-      saveAs
-    )
-    if (result.status !== 'saved') return result
-    this._saved(result)
-    return {
-      status: 'saved',
-      pathname:
-        result.document.resource.kind === 'file' ? result.document.resource.location.path : '',
-      filename: result.document.title,
-      savedMarkdown: result.savedMarkdown
+    const changingFile = saveAs ? this._editor.tabs.find((file) => file.id === id) : undefined
+    if (changingFile?.modeChanging) return { status: 'failed' }
+    // Keep edits anchored to one directory while Save As copies and rebases its images.
+    if (changingFile) changingFile.modeChanging = true
+    try {
+      const checkpoint = await this._flush()
+      if (
+        !this._context ||
+        (checkpoint.status !== 'persisted' && checkpoint.reason !== 'storage-unavailable')
+      )
+        return { status: 'failed' }
+      const result = await invokeChannel(
+        'mt::state::save-document',
+        this._context.contextToken,
+        id,
+        saveAs
+      )
+      if (result.status !== 'saved') return result
+      this._saved(result)
+      return {
+        status: 'saved',
+        pathname:
+          result.document.resource.kind === 'file' ? result.document.resource.location.path : '',
+        filename: result.document.title,
+        savedMarkdown: result.savedMarkdown
+      }
+    } finally {
+      if (changingFile) changingFile.modeChanging = false
     }
   }
 

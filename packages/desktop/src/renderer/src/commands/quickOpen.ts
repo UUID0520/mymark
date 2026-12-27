@@ -8,7 +8,7 @@ import {
   sendChannel
 } from '@/platform'
 import { delay } from '@/util'
-import FileSearcher from '@/node/fileSearcher'
+import { FileSearcher } from '@/node/ripgrepSearcher'
 import type { EditorState } from '@/store/editor'
 import getCommandDescriptionById from './descriptions'
 import notice from '@/services/notification'

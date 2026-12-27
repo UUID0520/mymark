@@ -1,19 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { uploadImage } from '@/util/fileSystem'
 
-// uploadImage forwards to the desktop bridge surface
-// (window.uploader.uploadImage). It must hand the IPC layer only a plain
-// serializable {currentUploader,cliScript} object — the full Pinia $state is a
-// Vue Proxy that structured-clone / IPC serialization cannot handle.
 const uploadImageFn = vi.fn((_payload?: unknown) => Promise.resolve('https://cdn/x.png'))
-
-const win = window as unknown as {
-  uploader: { uploadImage: typeof uploadImageFn }
-}
 
 beforeEach(() => {
   uploadImageFn.mockClear()
-  win.uploader = { uploadImage: uploadImageFn }
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    uploaderAPI: { uploadImage: uploadImageFn }
+  } satisfies TestPlatform)
 })
 
 describe('uploadImage IPC payload shape', () => {

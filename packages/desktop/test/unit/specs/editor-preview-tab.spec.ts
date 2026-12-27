@@ -1,19 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-vi.hoisted(() => {
-  Object.assign(window, {
+const testPlatform = vi.hoisted(() => {
+  const platform = {
     path: {
       sep: '/',
       dirname: (p: string) => p.substring(0, p.lastIndexOf('/')),
-      basename: (p: string) => p.split('/').pop()
+      basename: (p: string) => p.split('/').pop() ?? ''
     },
     fileUtils: { isSamePathSync: (a: string, b: string) => a === b },
-    desktop: {
-      clipboard: { writeText: vi.fn() },
-      ipcRenderer: { send: vi.fn(), on: vi.fn(), invoke: vi.fn(async() => {}) }
-    }
-  })
+    clipboard: { writeText: vi.fn() },
+    sendChannel: vi.fn(),
+    onEvent: vi.fn(),
+    invokeChannel: vi.fn(async() => {})
+  } satisfies TestPlatform
+  window.__MT_TEST_PLATFORM__ = platform
+  return platform
 })
 
 vi.mock('@/services/notification', () => ({ default: { notify: vi.fn() } }))
@@ -92,7 +94,7 @@ describe('sidebar preview tabs', () => {
 
     store.CANCEL_PENDING_SIDEBAR_OPEN()
 
-    expect(window.desktop.ipcRenderer.send).toHaveBeenCalledWith(
+    expect(testPlatform.sendChannel).toHaveBeenCalledWith(
       'mt::cancel-pending-preview',
       requestId
     )

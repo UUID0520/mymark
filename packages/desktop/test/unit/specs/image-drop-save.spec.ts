@@ -17,7 +17,11 @@ const { confirm, save, notify, file, store, preferences, pathHolder } = vi.hoist
     notify: vi.fn(),
     file,
     store: { currentFile: file, FILE_SAVE: save },
-    preferences: { imageInsertAction: 'folder', imagePreferRelativeDirectory: true },
+    preferences: {
+      imageInsertAction: 'folder',
+      imagePreferRelativeDirectory: true,
+      imageRelativeDirectoryName: 'assets'
+    },
     pathHolder: { current: null as PlatformPath | null }
   }
 })
@@ -43,7 +47,9 @@ vi.mock('@/store/editor', () => ({ useEditorStore: () => store }))
 vi.mock('@/store/preferences', () => ({ usePreferencesStore: () => preferences }))
 vi.mock('@/services/notification', () => ({ default: { notify } }))
 
-import { beforeImageDrop } from '@/services/imageDrop'
+import { beforeImageInsert } from '@/services/imageDrop'
+
+const beforeImageDrop = () => beforeImageInsert('drop')
 
 describe('dropped images in a never-saved document', () => {
   beforeEach(() => {
@@ -57,7 +63,11 @@ describe('dropped images in a never-saved document', () => {
       modeChanging: false
     })
     store.currentFile = file
-    Object.assign(preferences, { imageInsertAction: 'folder', imagePreferRelativeDirectory: true })
+    Object.assign(preferences, {
+      imageInsertAction: 'folder',
+      imagePreferRelativeDirectory: true,
+      imageRelativeDirectoryName: 'assets'
+    })
     confirm.mockResolvedValue('confirm')
     save.mockImplementation(async() => {
       file.pathname = '/notes/demo.md'
@@ -151,6 +161,23 @@ describe('dropped images in a never-saved document', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 
+  it('requires a saved filename before pasting in filename-assets mode', async() => {
+    preferences.imageInsertAction = 'path'
+    preferences.imageRelativeDirectoryName = 'filename-assets'
+    confirm.mockRejectedValueOnce('cancel')
+    expect(await beforeImageInsert('paste')).toBe(false)
+    expect(confirm).toHaveBeenCalledWith(
+      'editor.imageDrop.saveFilenameAssetsMessage', 'editor.imageDrop.saveTitle', expect.anything()
+    )
+    expect(save).not.toHaveBeenCalled()
+
+    save.mockResolvedValueOnce({ status: 'canceled' })
+    expect(await beforeImageInsert('paste')).toBe(false)
+    expect(await beforeImageInsert('paste')).toBe(true)
+    expect(file.pathname).toBe('/notes/demo.md')
+    expect(beforeImageInsert('paste')).toBeUndefined()
+  })
+
   it('does not save or insert into a different tab after the prompt', async() => {
     confirm.mockImplementationOnce(async() => {
       store.currentFile = { ...file, id: 'other' }
@@ -208,7 +235,11 @@ describe('dropped images with Windows document paths', () => {
       modeChanging: false
     })
     store.currentFile = file
-    Object.assign(preferences, { imageInsertAction: 'folder', imagePreferRelativeDirectory: true })
+    Object.assign(preferences, {
+      imageInsertAction: 'folder',
+      imagePreferRelativeDirectory: true,
+      imageRelativeDirectoryName: 'assets'
+    })
     confirm.mockResolvedValue('confirm')
     save.mockImplementation(async() => {
       file.pathname = 'C:\\notes\\demo.md'

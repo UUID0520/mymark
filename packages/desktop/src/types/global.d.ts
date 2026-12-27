@@ -1,39 +1,15 @@
 // Renderer build-time globals and platform API interfaces.
 
-import type {
-  IpcInvokeChannels,
-  IpcSendChannels,
-  IpcMainEventChannels,
-  BootInfo,
-  PlantumlFetchResult,
-  SaveDialogRequest,
-  ClipboardImageWriteOptions
-} from '@shared/types/ipc'
+import type { BootInfo, PlantumlFetchResult, SaveDialogRequest, ClipboardImageWriteOptions } from '@shared/types/ipc'
 import type { MenuTemplate, MenuPopupPosition } from '@shared/types/menu'
 import type { SerializedStat } from '@shared/types/files'
+import type { UploadRequest } from '@shared/types/images'
 
 declare global {
   const MARKTEXT_VERSION: string
   const MARKTEXT_VERSION_STRING: string
 
   type EventSubscription = (() => void) & { ready: Promise<void> }
-
-  interface DesktopIpcRenderer {
-    send<K extends keyof IpcSendChannels>(channel: K, ...args: IpcSendChannels[K]): void
-    invoke<K extends keyof IpcInvokeChannels>(
-      channel: K,
-      ...args: IpcInvokeChannels[K]['args']
-    ): Promise<IpcInvokeChannels[K]['ret']>
-    on<K extends keyof IpcMainEventChannels>(
-      channel: K,
-      listener: (event: unknown, ...args: IpcMainEventChannels[K]) => void
-    ): () => void
-    once<K extends keyof IpcMainEventChannels>(
-      channel: K,
-      listener: (event: unknown, ...args: IpcMainEventChannels[K]) => void
-    ): () => void
-    removeAllListeners(channel: keyof IpcMainEventChannels | string): void
-  }
 
   interface DesktopShellAPI {
     openExternal(url: string): Promise<void>
@@ -62,10 +38,6 @@ declare global {
     setZoomLevel(level: number): void
   }
 
-  interface DesktopWebUtilsAPI {
-    getPathForFile(file: File): string
-  }
-
   interface DesktopWindowControlAPI {
     minimize(): void
     maximize(): void
@@ -79,26 +51,6 @@ declare global {
     startDragging(): void
     popupMenu(template: MenuTemplate, position?: MenuPopupPosition, popupId?: string): void
     popupApplicationMenu(position?: MenuPopupPosition): void
-  }
-
-  interface DesktopAPI {
-    ipcRenderer: DesktopIpcRenderer
-    shell: DesktopShellAPI
-    clipboard: DesktopClipboardAPI
-    fetchLinkHtml(url: string): Promise<string>
-    webFrame: DesktopWebFrameAPI
-    webUtils?: DesktopWebUtilsAPI
-    process: {
-      platform: NodeJS.Platform
-      arch?: string
-      versions: Record<string, string>
-      env: Record<string, string>
-      cwd?: string
-    }
-    paths: Partial<BootInfo['paths']>
-    isUpdatable: boolean
-    windowControl: DesktopWindowControlAPI
-    dialog: DesktopDialogAPI
   }
 
   interface DiagramAPI {
@@ -172,39 +124,46 @@ declare global {
   }
 
   interface UploaderAPI {
-    uploadImage(req: unknown): Promise<unknown>
+    uploadImage(req: UploadRequest): Promise<string>
   }
 
   interface FontsAPI {
     list(): Promise<string[]>
   }
 
+  interface TestPlatform {
+    platform?: NodeJS.Platform
+    path?: Partial<PathAPI>
+    fileUtils?: Partial<FileUtilsAPI>
+    clipboard?: Partial<DesktopClipboardAPI>
+    dialog?: Partial<DesktopDialogAPI>
+    shell?: Partial<DesktopShellAPI>
+    webFrame?: Partial<DesktopWebFrameAPI>
+    windowControl?: Partial<DesktopWindowControlAPI>
+    commandExists?: CommandExistsAPI
+    diagramAPI?: DiagramAPI
+    fontsAPI?: FontsAPI
+    i18nAPI?: I18nUtilsAPI
+    uploaderAPI?: UploaderAPI
+    ripgrep?: Partial<RipgrepAPI>
+    fetchLinkHtml?: (url: string) => Promise<string>
+    invokeChannel?: (channel: string, ...args: unknown[]) => unknown
+    sendChannel?: (channel: string, ...args: unknown[]) => void
+    onEvent?: (channel: string, listener: (event: unknown, ...args: unknown[]) => void) => unknown
+    removeAllListeners?: (channel: string) => void
+    executeCommand?: (commandId: string) => Promise<void>
+    getApplicationMenuTemplate?: () => MenuTemplate | Promise<MenuTemplate>
+    getEditorContextMenuTemplate?: (params: Record<string, unknown>) => MenuTemplate | Promise<MenuTemplate>
+    popupContextMenu?: (params: Record<string, unknown>) => Promise<void>
+  }
+
   interface Window {
     __MARKTEXT_TAURI_BOOT__?: Partial<BootInfo>
-    __MT_TEST_PLATFORM__?: Record<string, unknown>
-    desktop: DesktopAPI
-    fileUtils: FileUtilsAPI
-    path: PathAPI
-    commandExists: CommandExistsAPI
-    i18nUtils: I18nUtilsAPI
-    ripgrep: RipgrepAPI
-    uploader: UploaderAPI
-    fonts: FontsAPI
-    diagram: DiagramAPI
-    rgPath: string
+    __MT_TEST_PLATFORM__?: TestPlatform
     // Set by the editor store at runtime; consumed by muya internals.
     DIRNAME: string
     marktext?: {
       env?: { windowId: number; type?: string | null; [key: string]: unknown }
-      initialState?: {
-        codeFontFamily?: string | null
-        codeFontSize?: string | null
-        hideScrollbar?: boolean
-        theme?: string | null
-        titleBarStyle?: string | null
-        [key: string]: unknown
-      }
-      paths?: { ripgrepBinaryPath?: string; userDataPath?: string; [key: string]: unknown }
       [key: string]: unknown
     }
   }

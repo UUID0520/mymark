@@ -59,7 +59,11 @@ class MarkdownPrint {
    *   of `.editor-wrapper`, so RTL documents print LTR unless we set it here
    *   (#4833). LTR is the default and stays implicit.
    */
-  async renderMarkdown(html: string, dir?: string, options: { includePdfBookmarks?: boolean } = {}) {
+  async renderMarkdown(
+    html: string,
+    dir?: string,
+    options: { includePdfBookmarks?: boolean; waitForAfterPrint?: boolean } = {}
+  ) {
     this.clearup()
     const printContainer = document.createElement('article')
     printContainer.classList.add('print-container')
@@ -73,8 +77,10 @@ class MarkdownPrint {
 
     document.body.appendChild(printContainer)
 
-    this.afterPrintHandler = () => this.clearup()
-    window.addEventListener('afterprint', this.afterPrintHandler, { once: true })
+    if (options.waitForAfterPrint) {
+      this.afterPrintHandler = () => this.clearup()
+      window.addEventListener('afterprint', this.afterPrintHandler, { once: true })
+    }
 
     const images = Array.from(printContainer.querySelectorAll('img'))
     // The print container is hidden on screen, so layout does not request its fonts.

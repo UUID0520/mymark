@@ -31,7 +31,6 @@ export const getPageSizeList = (): PrefSelectOption<string>[] => [
     value: 'custom'
   }
 ]
-
 export const getHeaderFooterTypes = (): PrefSelectOption<number>[] => [
   {
     label: t('exportSettings.options.headerFooterTypes.none'),
@@ -43,21 +42,6 @@ export const getHeaderFooterTypes = (): PrefSelectOption<number>[] => [
   },
   {
     label: t('exportSettings.options.headerFooterTypes.threeCells'),
-    value: 2
-  }
-]
-
-export const getHeaderFooterStyles = (): PrefSelectOption<number>[] => [
-  {
-    label: t('exportSettings.options.headerFooterStyles.default'),
-    value: 0
-  },
-  {
-    label: t('exportSettings.options.headerFooterStyles.simple'),
-    value: 1
-  },
-  {
-    label: t('exportSettings.options.headerFooterStyles.styled'),
     value: 2
   }
 ]
@@ -76,9 +60,3 @@ export const getExportThemeList = (): PrefSelectOption<string>[] => [
     value: 'liber'
   }
 ]
-
-// Retained for backward compatibility
-export const pageSizeList = getPageSizeList()
-export const headerFooterTypes = getHeaderFooterTypes()
-export const headerFooterStyles = getHeaderFooterStyles()
-export const exportThemeList = getExportThemeList()

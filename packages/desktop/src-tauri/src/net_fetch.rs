@@ -128,11 +128,21 @@ pub async fn fetch_image(
         }
     }
 
-    let Ok(mut resp) = Ok::<_, ()>(response) else {
-        unreachable!()
-    };
+    let mut resp = response;
     let mut data = Vec::new();
-    while let Ok(Some(chunk)) = resp.chunk().await {
+    loop {
+        let chunk = match resp.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(error) => {
+                return ImageFetchResult {
+                    ok: false,
+                    error: Some(error.to_string()),
+                    mime: None,
+                    data: None,
+                };
+            }
+        };
         if data.len() + chunk.len() > MAX_IMAGE_BYTES {
             return ImageFetchResult {
                 ok: false,

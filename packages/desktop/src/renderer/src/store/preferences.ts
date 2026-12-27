@@ -1,6 +1,6 @@
-import type { UserPreferences } from '@shared/types/preferences'
+import { ImageRelativeDirectoryName, type UserPreferences } from '@shared/types/preferences'
 import { buildThemeModeTogglePatch } from 'common/theme'
-import { bootInfo, invokeChannel, onEvent, sendChannel } from '@/platform'
+import { bootInfo, onEvent, sendChannel } from '@/platform'
 import { useEditorStore } from './editor'
 import { defineStore } from 'pinia'
 import bus from '../bus'
@@ -30,6 +30,8 @@ export interface PreferencesState {
   smoothScrolling: boolean
   wordWrapInToc: boolean
   tocPosition: 'left' | 'right'
+  treeShowHidden: boolean
+  treeShowNonMarkdown: boolean
   fileSortBy: FileSortBy | string
   fileSortOrder: FileSortOrder | string
   defaultOpenMode: 'edit' | 'read'
@@ -66,7 +68,9 @@ export interface PreferencesState {
   imageInsertAction: ImageInsertAction | string
   imagePreferRelativeDirectory: boolean
   imageRelativeDirectoryBase: ImageRelativeDirectoryBase | string
-  imageRelativeDirectoryName: string
+  imageRelativeDirectoryName: ImageRelativeDirectoryName
+  imageRelativePathDotPrefix: boolean
+  imageEscapeUrls: boolean
   hideLinkPopup: boolean
   autoCheck: boolean
 
@@ -145,8 +149,6 @@ interface ModeTogglePayload {
   checked: boolean
 }
 
-let stopPreferenceListener: (() => void) | null = null
-
 const hydrateBootPreferences = (defaults: PreferencesState): PreferencesState => {
   const apply = (source: Record<string, unknown> | undefined): void => {
     if (!source || typeof source !== 'object') return
@@ -175,6 +177,8 @@ export const usePreferencesStore = defineStore('preferences', {
       smoothScrolling: true,
       wordWrapInToc: false,
       tocPosition: 'left',
+      treeShowHidden: true,
+      treeShowNonMarkdown: false,
       fileSortBy: 'created',
       fileSortOrder: 'asc',
       defaultOpenMode: 'edit',
@@ -211,7 +215,9 @@ export const usePreferencesStore = defineStore('preferences', {
       imageInsertAction: 'folder',
       imagePreferRelativeDirectory: false,
       imageRelativeDirectoryBase: 'file',
-      imageRelativeDirectoryName: 'assets',
+      imageRelativeDirectoryName: ImageRelativeDirectoryName.ASSETS,
+      imageRelativePathDotPrefix: false,
+      imageEscapeUrls: true,
       hideLinkPopup: false,
       autoCheck: false,
 
@@ -314,35 +320,10 @@ export const usePreferencesStore = defineStore('preferences', {
       target[entryName as string] = !target[entryName as string]
     },
 
-    ASK_FOR_USER_PREFERENCE(): void {
-      if (bootInfo.preferences) {
-        this.SET_USER_PREFERENCE(bootInfo.preferences as Partial<PreferencesState>)
-      }
-      if (bootInfo.userData) {
-        this.SET_USER_PREFERENCE(bootInfo.userData as Partial<PreferencesState>)
-      }
-
-      if (!stopPreferenceListener) {
-        stopPreferenceListener = onEvent('mt::user-preference', (_e, preferences) => {
-          this.SET_USER_PREFERENCE(preferences as Partial<PreferencesState>)
-        })
-      }
-
-      void invokeChannel('mt::ask-for-user-preference')
-        .then((preferences) => {
-          if (preferences && typeof preferences === 'object') {
-            this.SET_USER_PREFERENCE(preferences as Partial<PreferencesState>)
-          }
-        })
-        .catch(() => {})
-
-      void invokeChannel('mt::ask-for-user-data')
-        .then((userData) => {
-          if (userData && typeof userData === 'object') {
-            this.SET_USER_PREFERENCE(userData as Partial<PreferencesState>)
-          }
-        })
-        .catch(() => {})
+    LISTEN_FOR_USER_PREFERENCES(): () => void {
+      return onEvent('mt::user-preference', (_e, preferences) => {
+        this.SET_USER_PREFERENCE(preferences)
+      })
     },
 
     SET_SINGLE_PREFERENCE({ type, value }: SingleSetPreferencePayload): void {

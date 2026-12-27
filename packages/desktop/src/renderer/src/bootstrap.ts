@@ -1,6 +1,5 @@
 import { bootInfo, env, isTauriRuntime, log, sendChannel } from '@/platform'
 import { logger as muyaLogger } from '@muyajs/core'
-import RendererPaths from './node/paths'
 
 let exceptionLogger: (s: unknown) => void = (s) => console.error(s)
 
@@ -22,27 +21,13 @@ const configureLogger = (): void => {
 interface UrlArgs {
   type: string | null
   debug: boolean
-  userDataPath: string | null
   windowId: number
-  initialState: {
-    codeFontFamily: string | null
-    codeFontSize: string | null
-    hideScrollbar: boolean
-    theme: string | null
-    titleBarStyle: string | null
-  }
 }
 
 const parseUrlArgs = (): UrlArgs => {
   const bootQuery = bootInfo.urlQuery
   const params = new URLSearchParams(window.location.search || (bootQuery ? `?${bootQuery}` : ''))
-  const codeFontFamily = params.get('cff')
-  const codeFontSize = params.get('cfs')
   const debug = params.get('debug') === '1'
-  const hideScrollbar = params.get('hsb') === '1'
-  const theme = params.get('theme')
-  const titleBarStyle = params.get('tbs')
-  const userDataPath = params.get('udp')
   const widRaw = params.get('wid')
   const windowId = widRaw === null || widRaw === '' ? Number.NaN : Number(widRaw)
   const type = params.get('type')
@@ -54,15 +39,7 @@ const parseUrlArgs = (): UrlArgs => {
   return {
     type,
     debug,
-    userDataPath,
-    windowId,
-    initialState: {
-      codeFontFamily,
-      codeFontSize,
-      hideScrollbar,
-      theme,
-      titleBarStyle
-    }
+    windowId
   }
 }
 
@@ -106,20 +83,14 @@ const bootstrapRenderer = (): void => {
   window.addEventListener('error', handleRendererError)
   window.addEventListener('unhandledrejection', handleRendererError)
 
-  const { debug, initialState, userDataPath, windowId, type } = parseUrlArgs()
-  // RendererPaths throws when userDataPath is missing; preserve that runtime check.
-  const rendererPaths = new RendererPaths(userDataPath as string)
-  const marktext = {
-    initialState,
+  const { debug, windowId, type } = parseUrlArgs()
+  window.marktext = {
     env: {
       debug,
-      paths: rendererPaths,
       windowId,
       type
-    },
-    paths: rendererPaths
+    }
   }
-  window.marktext = marktext as unknown as Window['marktext']
 
   configureLogger()
 }

@@ -16,6 +16,7 @@ import { lineDeletionRange, sentenceDeletionRange } from './block/deleteRange';
 import { getHeadingFoldState, revealBlock, setHeadingFoldState } from './block/folding';
 import { canConvertGithubAlert, convertGithubAlert } from './block/githubAlerts';
 import { ScrollPage } from './block/scrollPage';
+import { pastePlainText } from './clipboard/paste';
 import emptyStates from './config/emptyStates';
 import {
     CLASS_NAMES,
@@ -28,7 +29,7 @@ import EventCenter from './event/index';
 import I18n from './i18n/index';
 import { selectedReadingText } from './inline/readingText';
 
-import { lineAtPoint } from './selection/dom';
+import { endpointAtPoint, findContentDOM, lineAtPoint } from './selection/dom';
 import {
     injectSentinels,
     injectStateSentinels,
@@ -44,7 +45,7 @@ import { Ui } from './ui/ui';
 import { deepClone } from './utils';
 import { getBlock } from './utils/dom';
 import { GITHUB_ALERT_TYPES, githubAlertBlockType, githubAlertMarker } from './utils/githubAlerts';
-import { imageToMarkdown } from './utils/image';
+import { getImageTarget, imageToMarkdown } from './utils/image';
 import { toListDelimiter } from './utils/listMarker';
 import './assets/styles/blockSyntax.css';
 import './assets/styles/index.css';
@@ -766,6 +767,23 @@ export class Muya {
         return this.editor.clipboard.pasteAsPlainText();
     }
 
+    insertMarkdown(markdown: string, point?: { x: number; y: number }): Promise<void> {
+        if (!this.canMutate || !markdown)
+            return Promise.resolve();
+        if (point) {
+            const pointEndpoint = endpointAtPoint(this.domNode.ownerDocument, point.x, point.y);
+            const endpoint = pointEndpoint && this.isBlockInDocument(pointEndpoint.block)
+                ? pointEndpoint
+                : this.editor.selection.getTextSelection()?.focus;
+            const block = endpoint?.block ?? this.editor.scrollPage?.lastContentInDescendant();
+            if (!block || !this.isBlockInDocument(block))
+                return Promise.resolve();
+            const offset = Math.max(0, Math.min(endpoint?.offset ?? block.text.length, block.text.length));
+            block.setCursor(offset, offset, true);
+        }
+        return pastePlainText(this.editor.clipboard, markdown);
+    }
+
     /** Insert a file path or data URL through the configured `imageAction`. */
     pasteImage(src: string): Promise<void> {
         if (!this.canMutate)
@@ -1356,6 +1374,33 @@ export class Muya {
             return null;
 
         return this._sourceOffsets(createTextSelectionState(selection.anchor, selection.focus));
+    }
+
+    /** Locate the inline image under a host context menu in serialized Markdown. */
+    getImageAt(target: Element) {
+        const image = getImageTarget(target);
+        if (!image)
+            return null;
+        const { element, src, start, raw } = image;
+        const block = getBlock(findContentDOM(element));
+        if (!(block instanceof Format) || !this.isBlockInDocument(block))
+            return null;
+        const end = start + raw.length;
+        const point = { block, path: block.path, offset: start };
+        const position = this._sourceOffsets(createTextSelectionState(point, point))?.focus;
+        if (!position)
+            return null;
+
+        return {
+            src,
+            position,
+            remove: () => {
+                if (this.canMutate && this.isBlockInDocument(block) && block.text.slice(start, end) === raw) {
+                    block.text = block.text.slice(0, start) + block.text.slice(end);
+                    block.setCursor(start, start, true);
+                }
+            },
+        };
     }
 
     /** Return the source line for the first visible text block, independent of the caret. */

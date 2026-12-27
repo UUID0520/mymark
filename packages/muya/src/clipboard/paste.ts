@@ -18,7 +18,7 @@ import { getClipboardImageFile, getCopyTextType, isHttpUrl, isStandaloneTableHtm
 import { pasteClipboardImage, readClipboardImage } from './image';
 import { hasMarkdownSource } from './markdownSource';
 import { mergePasteIntoHeading } from './mergePasteIntoHeading';
-import { insertImageSrc, insertImageText, persistImageSrc, replaceImageAt, resolveImageSrc } from './pasteImage';
+import { insertImageSrc, insertImageText, persistImageSrc, prepareImagePaste, replaceImageAt, resolveImageSrc } from './pasteImage';
 import { getUrlPaste, pasteUrl } from './pasteUrl';
 import { PasteType } from './types';
 
@@ -622,6 +622,12 @@ async function pasteAcrossTextBlocks(clipboard: Clipboard, data: IPasteData): Pr
         if (!selectionIsCurrent())
             return;
         if (src !== null) {
+            const ready = prepareImagePaste(clipboard);
+            if (ready) {
+                const proceed = await ready;
+                if (!proceed)
+                    return;
+            }
             const persisted = await persistImageSrc(clipboard, src);
             if (persisted === null || !selectionIsCurrent())
                 return;

@@ -56,7 +56,12 @@ Concrete blocks live under `src/block/{commonMark,gfm,extra,content}` and **must
 - `JSONState` (`state/index.ts`) is the source-of-truth document. It exposes `ot-json1` `invert`/`compose`/`transform` statics — the architecture is set up for OT-based collaborative editing even if no transport is wired in.
 - `markdownToState.ts` parses Markdown (via `marked`) into the state tree; `stateToMarkdown.ts` serializes back; `markdownToHtml.ts` and `htmlToMarkdown.ts` (using `turndown` + `joplin-turndown-plugin-gfm`) bridge HTML. `MarkdownToHtml` is re-exported from the public API.
 - Inline text edits are encoded as `ot-text-unicode` ops nested inside the json1 ops (see the `d.es` branch in `Editor.updateContents`).
-- **Reference link/image definitions** (`[ref]: url "title"`) are NOT a first-class block type in state. `markdownToState`'s `case 'def'` re-emits the raw definition line back into a `paragraph` state node so it round-trips losslessly through the markdown serializer. `InlineEngine.collectReferenceDefinitions()` scans the transaction candidate state read-only and caches by snapshot identity to populate a labels Map that the lexer consults when expanding `[text][ref]` and `![alt][ref]`. `ILinkReferenceDefinitionState` exists as a deprecated stub for compatibility — do not introduce new code paths that produce it.
+- **Reference link/image definitions** (`[ref]: url "title"`) use paragraph
+  state. `markdownToState` preserves the raw definition line for lossless
+  round-trips. `InlineEngine.collectReferenceDefinitions()` reads the
+  transaction candidate state and caches labels by snapshot identity for
+  `[text][ref]` and `![alt][ref]`. Changes to the state contract follow the
+  [pre-release refactoring rules](../../AgentsRules.md#未上线研发阶段).
 - **TOC** is derived on-demand via `getTOC(muya)` (`state/getTOC.ts`); the public method is `muya.getTOC()` (`src/muya.ts`). Items expose `lvl`, plain `content`, formatted `contentHtml`, a stable per-block navigation `slug`, and the export-compatible `githubSlug`.
 
 ### Inline content engine

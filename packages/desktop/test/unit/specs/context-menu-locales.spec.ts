@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { describe, expect, it } from 'vitest'
-import { getSupportedLanguages } from 'common/i18n'
+import { getLanguageOptions } from '@/prefComponents/general/config'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -10,7 +10,7 @@ const localesDir = path.resolve(__dirname, '../../../static/locales')
 
 describe('context menu locale coverage', () => {
   it('defines Look Up for every supported desktop locale', () => {
-    for (const language of getSupportedLanguages()) {
+    for (const { value: language } of getLanguageOptions()) {
       const localePath = path.join(localesDir, `${language}.json`)
       const locale = JSON.parse(fs.readFileSync(localePath, 'utf8')) as {
         contextMenu?: { lookUp?: unknown }
@@ -24,7 +24,7 @@ describe('context menu locale coverage', () => {
   })
 
   it('defines the sidebar Copy Path label for every supported desktop locale', () => {
-    for (const language of getSupportedLanguages()) {
+    for (const { value: language } of getLanguageOptions()) {
       const localePath = path.join(localesDir, `${language}.json`)
       const locale = JSON.parse(fs.readFileSync(localePath, 'utf8')) as {
         contextMenu?: { sideBar?: { copyPath?: unknown } }

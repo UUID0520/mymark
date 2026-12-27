@@ -1,17 +1,10 @@
 import { invokeChannel, onEvent, sendChannel, toSubscription, type EventSubscription } from './ipc'
-import { bootInfo, getNonTauriWindow } from './runtime'
+import { getTestPlatform } from './runtime'
 
-const getTestRipgrep = (): Partial<RipgrepAPI> | undefined => {
-  const testWin = getNonTauriWindow()
-  if (!testWin) return undefined
-  const bridge = testWin.__MT_TEST_PLATFORM__?.ripgrep as Partial<RipgrepAPI> | undefined
-  return bridge ?? testWin.ripgrep
-}
+const getTestRipgrep = () => getTestPlatform()?.ripgrep
 
 const wrapMockSub = (res: unknown): EventSubscription =>
   typeof res === 'function' && 'ready' in res ? (res as EventSubscription) : toSubscription(res)
-
-export const rgPath: string = bootInfo.paths.ripgrepBinary
 
 export const ripgrepAPI: RipgrepAPI = {
   start: (req: unknown) => {

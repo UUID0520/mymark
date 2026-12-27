@@ -1,6 +1,6 @@
 import bus from '../bus'
 import { wysiwygEditCommands } from 'common/commands/wysiwyg'
-import { sendChannel, windowControl } from '@/platform'
+import { executeCommand, sendChannel, windowControl } from '@/platform'
 import { delay, isMac } from '@/util'
 import getCommandDescriptionById from './descriptions'
 import { t } from '../i18n'
@@ -59,6 +59,10 @@ const focusEditorAndExecute = (fn: () => void): void => {
 }
 
 const commands: CommandDescriptor[] = [
+  ...(['copy-local', 'move-local', 'archive', 'download-remote', 'upload-local', 'move-selected', 'upload-selected', 'trash-selected'] as const).map((operation) => ({
+    id: `edit.images.${operation}`,
+    execute: async() => bus.emit('manage-document-images', operation)
+  })),
   {
     id: 'view.read-only-mode',
     execute: () => {
@@ -109,6 +113,10 @@ const commands: CommandDescriptor[] = [
     }
   },
   {
+    id: 'file.save-copy',
+    execute: () => executeCommand('file.save-copy')
+  },
+  {
     id: 'file.print',
     execute: async() => {
       await delay(50)
@@ -120,6 +128,10 @@ const commands: CommandDescriptor[] = [
     execute: async() => {
       bus.emit('mt::editor-close-tab', null)
     }
+  },
+  {
+    id: 'file.reopen-closed-document',
+    execute: () => executeCommand('file.reopen-closed-document')
   },
   {
     id: 'file.close-window',
@@ -146,6 +158,10 @@ const commands: CommandDescriptor[] = [
       await delay(50)
       bus.emit('mt::editor-rename-file', null)
     }
+  },
+  {
+    id: 'file.undo-file-operation',
+    execute: () => executeCommand('file.undo-file-operation')
   },
   {
     id: 'file.import-file',
@@ -460,6 +476,10 @@ const commands: CommandDescriptor[] = [
     execute: async() => {
       windowControl.minimize()
     }
+  },
+  {
+    id: 'window.cycle',
+    execute: () => executeCommand('window.cycle')
   },
   {
     id: 'window.toggle-always-on-top',

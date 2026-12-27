@@ -12,7 +12,9 @@ describe('renderer image copy lifecycle', () => {
       cancelImageCopy: vi.fn().mockResolvedValue(undefined),
       writeImage: vi.fn()
     }
-    vi.stubGlobal('window', { desktop: { clipboard } })
+    vi.stubGlobal('__MT_TEST_PLATFORM__', {
+      clipboard
+    })
     let resolve!: (png: Uint8Array) => void
     let current = true
     const load = vi.fn(() => new Promise<Uint8Array>(done => { resolve = done }))
@@ -27,7 +29,9 @@ describe('renderer image copy lifecycle', () => {
 
   it('does not load an image after its fallback copy was superseded', async() => {
     const clipboard = { beginImageCopy: vi.fn().mockResolvedValue(null) }
-    vi.stubGlobal('window', { desktop: { clipboard } })
+    vi.stubGlobal('__MT_TEST_PLATFORM__', {
+      clipboard
+    })
     const load = vi.fn()
     expect(await copyImageToClipboard(load)).toBe(false)
     expect(load).not.toHaveBeenCalled()
@@ -39,14 +43,18 @@ describe('renderer image copy lifecycle', () => {
       cancelImageCopy: vi.fn().mockResolvedValue(undefined),
       writeImage: vi.fn()
     }
-    vi.stubGlobal('window', { desktop: { clipboard } })
+    vi.stubGlobal('__MT_TEST_PLATFORM__', {
+      clipboard
+    })
     await expect(copyImageToClipboard(async() => { throw new Error('bad image') })).rejects.toThrow('bad image')
     expect(clipboard.writeImage).not.toHaveBeenCalled()
     expect(clipboard.cancelImageCopy).toHaveBeenCalledWith(8)
   })
 
   it('decodes local URL paths without resolving them relative to the target document', () => {
-    vi.stubGlobal('window', { desktop: { process: { platform: 'win32' } } })
+    vi.stubGlobal('__MT_TEST_PLATFORM__', {
+      platform: 'win32'
+    })
     expect(clipboardImagePath('file:///C:/source%20folder/a%23b.png?mucache=1')).toBe('C:/source folder/a#b.png')
     expect(clipboardImagePath('file://server/share/a%20b.png')).toBe('//server/share/a b.png')
     expect(clipboardImagePath('https://example.com/a.png')).toBe('https://example.com/a.png')

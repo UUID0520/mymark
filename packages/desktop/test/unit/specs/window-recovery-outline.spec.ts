@@ -3,10 +3,11 @@ import { createApp, nextTick, type App } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 vi.hoisted(() => {
-  Object.assign(window, {
-    desktop: { ipcRenderer: { send: vi.fn(), on: vi.fn() } },
+  window.__MT_TEST_PLATFORM__ = {
+    sendChannel: vi.fn(),
+    onEvent: vi.fn(),
     path: { sep: '/', dirname: (p: string) => p }
-  })
+  }
   globalThis.ResizeObserver = class {
     observe() {}
     disconnect() {}

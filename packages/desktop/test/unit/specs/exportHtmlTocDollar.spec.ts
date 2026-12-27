@@ -1,15 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
-  const w = globalThis as unknown as {
-    window?: {
-      path?: { sep: string; join?: (...parts: string[]) => string }
-      DIRNAME?: string
-    }
-  }
-  w.window ??= {}
-  w.window.path ??= { sep: '/', join: (...parts: string[]) => parts.join('/') }
-  w.window.DIRNAME = '/docs'
+  Object.assign(window.__MT_TEST_PLATFORM__ ??= {}, {
+    path: { sep: '/', join: (...parts: string[]) => parts.join('/') }
+  } satisfies TestPlatform)
+  window.DIRNAME = '/docs'
 })
 
 import { Muya } from '@muyajs/core'

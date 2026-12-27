@@ -32,19 +32,20 @@ use crate::filesystem::{
     is_executable_file, is_file, is_image_file, is_markdown_file, is_same_path,
     move_path_no_overwrite, normalize_and_resolve_path, relocate_path, resolve_absolute_path,
     resolve_local_link_target, search_files_and_dir, stat_path, system_time_ms, DirOrImageEntry,
-    DocumentWriteCoordinator,
+    DocumentWriteCoordinator, TrashOutcome,
 };
 use crate::fonts;
 use crate::i18n::{
     get_current_language, get_supported_languages, get_system_locale, is_language_supported,
     load_translations, match_supported_language, set_language, t, t_with,
 };
-use crate::image_move::{ImageChoice, ImageMove};
+use crate::image_move::{copy_filename_assets, ImageChoice, ImageEdit, ImageMove};
+use crate::image_management::{Operation as ImageOperation, Plan as ImagePlan, Request as ImageRequest, ResultSummary as ImageSummary, StagedOperation as StagedImages};
 use crate::keyboard::{get_keyboard_info, KeybindingsManager};
 use crate::lock_unpoisoned;
 use crate::markdown::{
     load_cli_markdown_file, load_markdown_file, normalize_cli_markdown_path,
-    normalize_markdown_path, write_markdown_file_returning_baseline, DiskBaseline,
+    normalize_markdown_path, write_markdown_copy, write_markdown_file_returning_baseline, DiskBaseline,
     MarkdownDocumentRaw, SaveFormatState,
 };
 use crate::menu::{
@@ -59,8 +60,8 @@ use crate::pandoc::{
 };
 use crate::paths::{build_boot_info, AppEnvironment};
 use crate::pdf_export::{
-    export_window_to_image, export_window_to_pdf, show_print_ui, ImageExportOptions,
-    PdfExportOptions,
+    ensure_image_export_supported, export_window_to_image, export_window_to_pdf, show_print_ui,
+    ImageExportOptions, PdfExportOptions,
 };
 use crate::preferences::{should_use_dark_colors, PreferenceUpdateResult, PreferencesStore};
 use crate::project_roots::{file_location_key, resolve_existing_path, ProjectRoots};
@@ -73,7 +74,7 @@ use crate::shell_ops::{
 };
 use crate::sidebar_move::{rename_file_or_dir, sidebar_move_reason_message};
 use crate::spellchecker::SpellcheckerManager;
-use crate::uploader::{handle_upload, UploadRequest};
+use crate::uploader::{handle_upload, test_upload, UploadPreferences, UploadRequest};
 use crate::watcher::{FileWatcherManager, MarkdownFileDataPayload, WatchKind, WatchSinkEvent};
 
 pub fn emit_to_window<S: serde::Serialize + Clone>(
@@ -288,11 +289,74 @@ pub struct SessionHost {
     pub focus_flush_seq: AtomicU64,
     pub close_lock: tokio::sync::Mutex<()>,
     pub tab_close_lock: tokio::sync::Mutex<()>,
+    closed_documents: Mutex<ClosedDocumentHistory>,
+    file_operation_lock: tokio::sync::Mutex<()>,
+    last_file_operation: Mutex<Option<UndoableFileOperation>>,
     pub open_queue_lock: tokio::sync::Mutex<()>,
     pub window_op_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub checkpoint_op_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub initial_state: ApplicationState,
     pub state_load_ok: bool,
+}
+
+struct ClosedDocument {
+    path: String,
+    index: usize,
+    read_only: bool,
+    view: Option<Value>,
+}
+
+#[derive(Default)]
+struct ClosedDocumentHistory(Vec<ClosedDocument>);
+
+impl ClosedDocumentHistory {
+    fn remember<'a>(&mut self, documents: impl Iterator<Item = (usize, &'a DocumentSnapshot)>) {
+        for (previous_closures, (index, doc)) in documents.enumerate() {
+            let DocumentResource::File {
+                location,
+                pending_creation: false,
+            } = &doc.resource else {
+                continue;
+            };
+            self.0.retain(|previous| !is_same_path(&previous.path, &location.path));
+            self.0.push(ClosedDocument {
+                path: location.path.clone(),
+                // Restoring in reverse order uses the pre-close index after earlier batch removals.
+                index: index - previous_closures,
+                read_only: doc.read_only,
+                view: doc.view.clone(),
+            });
+        }
+    }
+
+    fn relocate(&mut self, source: &FileLocation, destination: &FileLocation) {
+        for closed in &mut self.0 {
+            if let Some(path) = relocate_path(&closed.path, &source.path, &destination.path)
+                .or_else(|| relocate_path(&closed.path, &source.canonical_path, &destination.canonical_path))
+            {
+                closed.path = path;
+            }
+        }
+    }
+}
+
+enum UndoableFileOperation {
+    Moved {
+        source: String,
+        destination: String,
+        image_folder: Option<(PathBuf, PathBuf)>,
+    },
+    #[cfg(target_os = "macos")]
+    Trashed {
+        original: String,
+        trash_path: String,
+        item: same_file::Handle,
+    },
+}
+
+enum ResourceMove {
+    Move { confirmation: Option<String>, replacing: bool },
+    Undo { image_folder: Option<(PathBuf, PathBuf)> },
 }
 
 #[derive(Debug, Deserialize)]
@@ -342,7 +406,6 @@ struct FrontendExportPayload {
 #[serde(rename_all = "camelCase")]
 struct SidebarMoveReqInput {
     root_key: String,
-    #[serde(alias = "sourcePath")]
     source: String,
     target_directory: String,
 }
@@ -431,6 +494,9 @@ impl SessionHost {
             focus_flush_seq: AtomicU64::new(0),
             close_lock: tokio::sync::Mutex::new(()),
             tab_close_lock: tokio::sync::Mutex::new(()),
+            closed_documents: Mutex::new(ClosedDocumentHistory::default()),
+            file_operation_lock: tokio::sync::Mutex::new(()),
+            last_file_operation: Mutex::new(None),
             open_queue_lock: tokio::sync::Mutex::new(()),
             window_op_locks: Mutex::new(HashMap::new()),
             checkpoint_op_locks: Mutex::new(HashMap::new()),
@@ -485,6 +551,18 @@ impl SessionHost {
             .entry(session_id.to_string())
             .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
             .clone()
+    }
+
+    fn activate_editor_window(&self, app: &AppHandle<Wry>, numeric_id: u64) {
+        let label = {
+            let registry = lock_unpoisoned(&self.windows);
+            registry.numeric_to_label.get(&numeric_id).filter(|label| {
+                registry.by_label.get(*label).is_some_and(|meta| meta.kind == WindowKind::Editor)
+            }).cloned()
+        };
+        if let Some(window) = label.and_then(|label| app.get_webview_window(&label)) {
+            bring_window_to_front(&window);
+        }
     }
 
     fn checkpoint_op_lock(&self, session_id: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -1158,24 +1236,12 @@ impl SessionHost {
         let label = format!("editor-{}", numeric_id);
         let session_id = prepared.snapshot.id.clone();
 
-        let code_font_family = self.preferences.get_string("codeFontFamily", "");
-        let code_font_size = self.preferences.get_i64("codeFontSize", 14);
-        let hide_scrollbar = self.preferences.get_bool("hideScrollbar", false);
         let theme = self.preferences.get_string("theme", "light");
         let title_bar_style = self.preferences.get_string("titleBarStyle", "custom");
         let source_code_mode = self.preferences.get_bool("sourceCodeModeEnabled", false);
         let initial_maximized = prepared.restore_geometry && prepared.snapshot.geometry.maximized;
 
-        let url_query = build_window_query(
-            numeric_id,
-            WindowKind::Editor.as_str(),
-            &self.env,
-            &code_font_family,
-            code_font_size,
-            hide_scrollbar,
-            &theme,
-            &title_bar_style,
-        );
+        let url_query = build_window_query(numeric_id, WindowKind::Editor.as_str(), &self.env);
 
         let init_script = build_boot_init_script(
             self,
@@ -1333,6 +1399,7 @@ impl SessionHost {
         }
 
         self.install_window_event_handlers(app, &win, &label);
+        self.app_menu.update_editor_window(app, numeric_id, editor_window_title(&prepared.snapshot));
         Ok(label)
     }
 
@@ -1360,9 +1427,6 @@ impl SessionHost {
 
         let numeric_id = self.next_numeric_id.fetch_add(1, Ordering::SeqCst);
         let label = format!("settings-{}", numeric_id);
-        let code_font_family = self.preferences.get_string("codeFontFamily", "");
-        let code_font_size = self.preferences.get_i64("codeFontSize", 14);
-        let hide_scrollbar = self.preferences.get_bool("hideScrollbar", false);
         let theme = self.preferences.get_string("theme", "light");
         let title_bar_style = self.preferences.get_string("titleBarStyle", "custom");
 
@@ -1370,16 +1434,7 @@ impl SessionHost {
             Some(cat) => format!("settings/{cat}"),
             None => "settings".to_string(),
         };
-        let url_query = build_window_query(
-            numeric_id,
-            &type_str,
-            &self.env,
-            &code_font_family,
-            code_font_size,
-            hide_scrollbar,
-            &theme,
-            &title_bar_style,
-        );
+        let url_query = build_window_query(numeric_id, &type_str, &self.env);
 
         let init_script = build_boot_init_script(
             self,
@@ -1660,7 +1715,7 @@ impl SessionHost {
                     (force, kind)
                 };
                 if force || kind == Some(WindowKind::Settings) {
-                    host.cleanup_closed_window(&win_label);
+                    host.cleanup_closed_window(&app_handle, &win_label);
                     return;
                 }
                 api.prevent_close();
@@ -1672,13 +1727,13 @@ impl SessionHost {
                 });
             }
             WindowEvent::Destroyed => {
-                host.cleanup_closed_window(&win_label);
+                host.cleanup_closed_window(&app_handle, &win_label);
             }
             _ => {}
         });
     }
 
-    fn cleanup_closed_window(&self, label: &str) {
+    fn cleanup_closed_window(&self, app: &AppHandle<Wry>, label: &str) {
         let removed = {
             let mut reg = lock_unpoisoned(&self.windows);
             reg.remove_activity(label);
@@ -1696,7 +1751,7 @@ impl SessionHost {
         if let Some(meta) = removed {
             self.watcher.unwatch_by_window_id(meta.numeric_id);
             self.doc_writes.clear_owner(meta.numeric_id);
-            self.app_menu.remove_window(label);
+            self.app_menu.remove_window(app, label, meta.numeric_id);
             if let Some(sid) = meta.session_id {
                 if let Some(pending) = lock_unpoisoned(&self.pending_checkpoints).remove(&sid) {
                     let _ = pending.sender.send(Err("Window destroyed".into()));
@@ -1714,7 +1769,7 @@ impl SessionHost {
         if let Some(win) = app.get_webview_window(label) {
             let _ = win.close();
         } else {
-            self.cleanup_closed_window(label);
+            self.cleanup_closed_window(app, label);
         }
     }
 
@@ -1728,6 +1783,8 @@ impl SessionHost {
             self.force_close_by_label(app, label);
             return;
         };
+        let op_lock = self.window_op_lock(&sid);
+        let _operation = op_lock.lock().await;
 
         let tx_id = create_state_id();
         let mut snapshot = match self.request_checkpoint(app, &sid, Some(tx_id.clone())).await {
@@ -1786,11 +1843,14 @@ impl SessionHost {
 
         let committed = {
             let mut svc = lock_unpoisoned(&self.service);
-            svc.close_windows(&[latest], Some(&sid)).unwrap_or(false)
+            svc.close_windows(std::slice::from_ref(&latest), Some(&sid))
+                .unwrap_or(false)
         };
         if !committed {
             return;
         }
+
+        lock_unpoisoned(&self.closed_documents).remember(latest.documents.iter().enumerate());
 
         self.force_close_by_label(app, label);
         let no_editors_left = {
@@ -2098,6 +2158,9 @@ impl SessionHost {
             if svc.has_pending_save(document_id) {
                 return ManagedSaveResult::Failed;
             }
+            let Some(epoch) = self.doc_writes.capture(owner_id, document_id) else {
+                return ManagedSaveResult::Failed;
+            };
             let Ok(snapshot) = svc.documents.get(document_id) else {
                 return ManagedSaveResult::Failed;
             };
@@ -2109,9 +2172,9 @@ impl SessionHost {
             };
             let baseline = svc.documents.baseline(document_id);
             svc.set_saving(document_id, true);
-            (snapshot, markdown, revision, baseline)
+            (snapshot, markdown, revision, baseline, epoch)
         };
-        let (cap_snapshot, cap_markdown, cap_revision, cap_baseline) = captured;
+        let (cap_snapshot, cap_markdown, cap_revision, cap_baseline, epoch) = captured;
 
         let res = self
             .save_document_inner(
@@ -2125,6 +2188,7 @@ impl SessionHost {
                 cap_markdown,
                 cap_revision,
                 cap_baseline,
+                epoch,
             )
             .await;
 
@@ -2145,6 +2209,54 @@ impl SessionHost {
         res
     }
 
+    async fn save_document_copy(&self, app: &AppHandle<Wry>, label: &str) -> Result<(), String> {
+        let session_id = lock_unpoisoned(&self.windows)
+            .by_label
+            .get(label)
+            .and_then(|meta| meta.session_id.clone());
+        let Some(session_id) = session_id else {
+            return Ok(());
+        };
+        let snapshot = self.request_checkpoint(app, &session_id, None).await?;
+        let Some(document) = snapshot.documents.into_iter().find(|doc| {
+            Some(doc.id.as_str()) == snapshot.active_document_id.as_deref()
+        }) else {
+            return Ok(());
+        };
+        let markdown = lock_unpoisoned(&self.service).documents.text(&document.id)?;
+        let default_path = match &document.resource {
+            DocumentResource::File { location, .. } => PathBuf::from(&location.path),
+            DocumentResource::Untitled => dirs::document_dir()
+                .unwrap_or_else(|| PathBuf::from(&self.env.paths.cwd))
+                .join(format!("{}.md", config::sanitize_filename(Some(&document.title)))),
+        };
+        let stem = default_path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("Untitled");
+        let extension = default_path.extension().and_then(|ext| ext.to_str()).unwrap_or("md");
+        let copy_stem = t_with("fileHistory.copyName", &[("name", stem)]);
+        let suggested = default_path.with_file_name(format!("{copy_stem}.{extension}"));
+        let Some(destination) = show_save_dialog_async(
+            app,
+            app.get_webview_window(label).as_ref(),
+            Some(&t("menu.file.saveCopy")),
+            Some(&suggested),
+            &[],
+        )
+        .await else {
+            return Ok(());
+        };
+        if let DocumentResource::File { location, .. } = &document.resource {
+            let copy_location = create_file_location(&destination)?;
+            if is_same_path(&copy_location.canonical_path, &location.canonical_path) {
+                return Err(t("fileHistory.copyExists"));
+            }
+        }
+        tokio::task::spawn_blocking(move || {
+            write_markdown_copy(Path::new(&destination), &markdown, &document.save_format)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn save_document_inner(
         &self,
@@ -2158,11 +2270,8 @@ impl SessionHost {
         cap_markdown: String,
         cap_revision: i64,
         cap_baseline: Option<DiskBaseline>,
+        epoch: u64,
     ) -> ManagedSaveResult {
-        let Some(epoch) = self.doc_writes.capture(owner_id, document_id) else {
-            return ManagedSaveResult::Failed;
-        };
-
         let previous_path = match &cap_snapshot.resource {
             DocumentResource::File { location, .. } => location.path.clone(),
             DocumentResource::Untitled => String::new(),
@@ -2228,6 +2337,9 @@ impl SessionHost {
         let dest_clone = destination.clone();
         let md_clone = cap_markdown.clone();
         let fmt_clone = cap_snapshot.save_format.clone();
+        let image_source = (save_as && !previous_path.is_empty() && !is_same_path(&previous_path, &destination))
+            .then(|| PathBuf::from(&previous_path));
+        let roots = if image_source.is_some() { self.image_project_roots(label) } else { Vec::new() };
         self.watcher
             .ignore_changed_event(owner_id, &destination, None);
 
@@ -2235,15 +2347,20 @@ impl SessionHost {
             .doc_writes
             .write(owner_id, document_id, epoch, move || async move {
                 tokio::task::spawn_blocking(move || {
-                    write_markdown_file_returning_baseline(&dest_clone, &md_clone, &fmt_clone)
+                    let markdown = match image_source {
+                        Some(source) => copy_filename_assets(&source, Path::new(&dest_clone), &md_clone, &roots)?,
+                        None => md_clone,
+                    };
+                    let baseline = write_markdown_file_returning_baseline(&dest_clone, &markdown, &fmt_clone)?;
+                    Ok::<_, String>((baseline, markdown))
                 })
                 .await
                 .map_err(|e| e.to_string())?
             })
             .await;
 
-        let new_baseline = match written {
-            Some(Ok(baseline)) => baseline,
+        let (new_baseline, saved_markdown) = match written {
+            Some(Ok(written)) => written,
             Some(Err(err)) => {
                 if let Some(win) = app.get_webview_window(label) {
                     emit_to_window(&win, "mt::tab-save-failure", (document_id, err));
@@ -2289,7 +2406,7 @@ impl SessionHost {
             view: cap_snapshot.view.clone(),
         };
 
-        let (persist_res, saved_doc, metadata_revision) = {
+        let (persist_res, saved_doc, metadata_revision, content_revision) = {
             let mut svc = lock_unpoisoned(&self.service);
             let res = svc.finish_document_save(
                 session_id,
@@ -2297,10 +2414,11 @@ impl SessionHost {
                 cap_revision,
                 saved_snapshot,
                 &cap_markdown,
+                &saved_markdown,
             );
             let doc = svc.documents.get(document_id).ok();
             let rev = svc.get_state().revision;
-            (res, doc, rev)
+            (res, doc, rev, svc.documents.revision(document_id).unwrap_or(cap_revision))
         };
 
         if !matches!(persist_res, PersistResult::Persisted { .. }) {
@@ -2339,9 +2457,11 @@ impl SessionHost {
 
         let result = ManagedSaveResult::Saved {
             document: saved_doc,
-            saved_markdown: cap_markdown,
+            previous_markdown: (saved_markdown != cap_markdown).then_some(cap_markdown),
+            saved_markdown,
             saved_format: cap_snapshot.save_format,
             metadata_revision,
+            content_revision,
         };
 
         if let Some(win) = app.get_webview_window(label) {
@@ -2367,6 +2487,8 @@ impl SessionHost {
         let Some(lbl) = label else {
             return json!({ "status": "failed" });
         };
+        let op_lock = self.window_op_lock(session_id);
+        let _operation = op_lock.lock().await;
 
         let Ok(initial) = self.request_checkpoint(app, session_id, None).await else {
             return json!({ "status": "failed" });
@@ -2432,8 +2554,9 @@ impl SessionHost {
         }
         let prepared: Vec<DocumentSnapshot> = latest
             .documents
-            .into_iter()
+            .iter()
             .filter(|d| id_set.contains(d.id.as_str()))
+            .cloned()
             .collect();
         if prepared.len() != id_set.len() {
             return json!({ "status": "canceled" });
@@ -2441,11 +2564,51 @@ impl SessionHost {
 
         let res = self.end_documents(app, session_id, &prepared, choice == "discard", true);
         match res {
-            PersistResult::Persisted { .. } => json!({ "status": "closed" }),
+            PersistResult::Persisted { .. } => {
+                lock_unpoisoned(&self.closed_documents).remember(
+                    latest.documents.iter().enumerate()
+                        .filter(|(_, doc)| id_set.contains(doc.id.as_str())),
+                );
+                json!({ "status": "closed" })
+            }
             PersistResult::Failed { reason } if reason == "stale-sequence" => {
                 json!({ "status": "canceled" })
             }
             _ => json!({ "status": "failed" }),
+        }
+    }
+
+    async fn reopen_closed_document(&self, app: &AppHandle<Wry>, label: &str) -> Result<(), String> {
+        let _file_guard = self.file_operation_lock.lock().await;
+        let _guard = self.tab_close_lock.lock().await;
+        let editor_label = {
+            let registry = lock_unpoisoned(&self.windows);
+            registry.by_label.get(label)
+                .filter(|meta| meta.kind == WindowKind::Editor)
+                .map(|meta| meta.label.clone())
+                .or_else(|| registry.active_editor_label())
+        };
+        let Some(editor_label) = editor_label else {
+            return Ok(());
+        };
+        loop {
+            let closed = lock_unpoisoned(&self.closed_documents).0.pop();
+            let Some(closed) = closed else {
+                return Ok(());
+            };
+            if let Err(error) = fs::metadata(&closed.path) {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    continue;
+                }
+                lock_unpoisoned(&self.closed_documents).0.push(closed);
+                return Err(error.to_string());
+            }
+            let options = FileOpenOptions { read_only: Some(closed.read_only), ..Default::default() };
+            let result = self.open_file_at(app, &editor_label, &closed.path, options, true, Some(&closed)).await;
+            if result.is_err() {
+                lock_unpoisoned(&self.closed_documents).0.push(closed);
+            }
+            return result;
         }
     }
 
@@ -2502,6 +2665,18 @@ impl SessionHost {
         pathname: &str,
         options: FileOpenOptions,
         selected: bool,
+    ) -> Result<(), String> {
+        self.open_file_at(app, label, pathname, options, selected, None).await
+    }
+
+    async fn open_file_at(
+        &self,
+        app: &AppHandle<Wry>,
+        label: &str,
+        pathname: &str,
+        options: FileOpenOptions,
+        selected: bool,
+        closed: Option<&ClosedDocument>,
     ) -> Result<(), String> {
         let session_id = {
             let mut reg = lock_unpoisoned(&self.windows);
@@ -2579,7 +2754,10 @@ impl SessionHost {
             return Ok(());
         }
 
-        let (loaded_doc, loaded_content) = self.read_document(pathname, &options, None)?;
+        let (mut loaded_doc, loaded_content) = self.read_document(pathname, &options, None)?;
+        if let Some(closed) = closed {
+            loaded_doc.view.clone_from(&closed.view);
+        }
         if is_obsolete() {
             return Ok(());
         }
@@ -2627,7 +2805,7 @@ impl SessionHost {
 
         let add_res = {
             let mut svc = lock_unpoisoned(&self.service);
-            svc.add_document(&sid, loaded_doc.clone(), loaded_content.markdown.clone())?
+            svc.add_document(&sid, loaded_doc.clone(), loaded_content.markdown.clone(), closed.map(|doc| doc.index))?
         };
         if !matches!(add_res, PersistResult::Persisted { .. }) {
             self.report_session_error(app, Some(label), "Recovery storage unavailable");
@@ -2663,6 +2841,9 @@ impl SessionHost {
             .add_recently_used_document(app, watch_target.as_deref().unwrap_or(pathname));
 
         let mut opts_val = Map::new();
+        if let Some(closed) = closed {
+            opts_val.insert("tabIndex".into(), json!(closed.index));
+        }
         if let Some(p) = options.preview {
             opts_val.insert("preview".into(), Value::Bool(p));
         }
@@ -2754,7 +2935,7 @@ impl SessionHost {
 
         let res = {
             let mut svc = lock_unpoisoned(&self.service);
-            svc.add_document(session_id, doc.clone(), markdown.to_string())?
+            svc.add_document(session_id, doc.clone(), markdown.to_string(), None)?
         };
         if !matches!(res, PersistResult::Persisted { .. }) {
             self.report_session_error(app, Some(&label), "Recovery storage unavailable");
@@ -2869,7 +3050,13 @@ impl SessionHost {
         Ok(true)
     }
 
-    pub async fn retry_root(&self, app: &AppHandle<Wry>, label: &str, key: &str) -> bool {
+    pub async fn retry_root(
+        &self,
+        app: &AppHandle<Wry>,
+        label: &str,
+        key: &str,
+        restart_loading: bool,
+    ) -> bool {
         let session_id = {
             let reg = lock_unpoisoned(&self.windows);
             reg.by_label.get(label).and_then(|meta| meta.session_id.clone())
@@ -2886,7 +3073,7 @@ impl SessionHost {
                 return false;
             };
             meta.project_roots
-                .retry(key)
+                .retry(key, restart_loading)
                 .map(|(snap, watch_root, old_path)| (snap, watch_root, old_path, meta.numeric_id))
         };
         let Some((snap, watch_root, old_path, numeric_id)) = result else {
@@ -3036,6 +3223,7 @@ impl SessionHost {
         let Some(sid) = session_id else {
             return json!({ "status": "failed", "message": sidebar_move_reason_message("invalidTarget") });
         };
+        let _file_guard = self.file_operation_lock.lock().await;
         let op_lock = self.window_op_lock(&sid);
         let _guard = op_lock.lock().await;
 
@@ -3088,10 +3276,10 @@ impl SessionHost {
         let root_c = root.clone();
         let req_src = req.source.clone();
         let req_target = req.target_directory.clone();
-        let sid_c = sid.clone();
+        let action = ResourceMove::Move { confirmation: Some(confirmation), replacing: false };
 
         match self
-            .move_resource_now(app, &sid, &src_c, &dest_c, Some(confirmation), move || {
+            .move_resource_now(app, &sid, &src_c, &dest_c, action, move || {
                 let checked = prepare_sidebar_move(&root_c, &req_src, &req_target)?;
                 if checked.source != src_inner || checked.destination != dest_inner {
                     return Err(sidebar_move_reason_message("invalidTarget"));
@@ -3102,10 +3290,7 @@ impl SessionHost {
         {
             Ok(true) => json!({ "status": "moved", "destination": prepared.destination }),
             Ok(false) => json!({ "status": "canceled" }),
-            Err(msg) => {
-                let _ = sid_c;
-                json!({ "status": "failed", "message": msg })
-            }
+            Err(msg) => json!({ "status": "failed", "message": msg }),
         }
     }
 
@@ -3132,26 +3317,163 @@ impl SessionHost {
         Ok(())
     }
 
+    async fn commit_document_images(
+        self: &Arc<Self>,
+        app: &AppHandle<Wry>,
+        window: &WebviewWindow<Wry>,
+        session: &str,
+        numeric_id: u64,
+        document: &str,
+        pathname: &str,
+        plan: ImagePlan,
+        destination: Option<PathBuf>,
+    ) -> Result<ImageSummary, String> {
+        let _files = self.file_operation_lock.lock().await;
+        let window_lock = self.window_op_lock(session);
+        let _window_guard = window_lock.lock().await;
+        let snapshot = self.request_checkpoint(app, session, None).await?;
+        let doc = snapshot.documents.into_iter().find(|doc| doc.id == document && !doc.read_only)
+            .ok_or_else(|| t("images.errors.documentChanged"))?;
+        let DocumentResource::File { location, pending_creation: false } = &doc.resource else {
+            return Err(t("images.errors.saveFirst"));
+        };
+        if !is_same_path(pathname, &location.canonical_path) {
+            return Err(t("images.errors.documentChanged"));
+        }
+        let roots: Vec<PathBuf> = {
+            let reg = lock_unpoisoned(&self.windows);
+            reg.by_label.get(window.label()).into_iter()
+                .flat_map(|meta| meta.project_roots.roots.iter())
+                .filter(|root| root.status == "ready")
+                .map(|root| PathBuf::from(&root.pathname)).collect()
+        };
+        let (baseline, open) = {
+            let svc = lock_unpoisoned(&self.service);
+            if svc.documents.text(document)? != plan.previous() || svc.has_pending_save(document) {
+                return Err(t("images.errors.documentChanged"));
+            }
+            let baseline = svc.documents.baseline(document).ok_or_else(|| t("images.errors.documentChanged"))?;
+            let mut open = Vec::new();
+            for win in svc.get_state().session.windows {
+                for doc in win.documents {
+                    if let DocumentResource::File { location, .. } = doc.resource {
+                        if let Ok(text) = svc.documents.text(&doc.id) {
+                            open.push((PathBuf::from(location.canonical_path), text));
+                        }
+                    }
+                }
+            }
+            (baseline, open)
+        };
+        let dot_prefix = self.preferences.get_bool("imageRelativePathDotPrefix", false);
+        let escape_urls = self.preferences.get_bool("imageEscapeUrls", true);
+        let stage = tokio::task::spawn_blocking(move || {
+            let shared = plan.shared_sources(&roots, &open);
+            plan.stage_destructive(destination, shared, dot_prefix, escape_urls, &baseline)
+        }).await.map_err(|e| e.to_string())??;
+        if stage.is_empty() {
+            return Ok(stage.result(None));
+        }
+
+        let ids = [doc.id.clone()];
+        let barrier = vec![location.canonical_path.clone()];
+        let session = session.to_owned();
+        let host = self.clone();
+        let (result, update) = self.doc_writes.with_blocked_writes(numeric_id, &ids, || async {
+            self.watcher.push_deletion_barrier(numeric_id, barrier.clone());
+            let persisted = tokio::task::spawn_blocking(move || {
+                host.persist_document_images(&session, &doc, stage)
+            }).await.map_err(|e| e.to_string()).and_then(|result| result);
+            self.watcher.pop_deletion_barrier(numeric_id, &barrier, persisted.is_err());
+            persisted
+        }).await?;
+        emit_to_window(window, "mt::state::document-relocated", (&update.0, update.1, &update.2, update.3));
+        Ok(result)
+    }
+
+    fn persist_document_images(
+        &self,
+        session: &str,
+        doc: &DocumentSnapshot,
+        mut stage: StagedImages,
+    ) -> Result<(ImageSummary, (DocumentSnapshot, u64, ImageEdit, i64)), String> {
+        let DocumentResource::File { location, .. } = &doc.resource else {
+            return Err(t("images.errors.saveFirst"));
+        };
+        let mut svc = lock_unpoisoned(&self.service);
+        let previous = stage.previous().to_owned();
+        let current = svc.documents.get(&doc.id)?;
+        if current.resource != doc.resource || current.read_only || svc.documents.text(&doc.id)? != previous || svc.has_pending_save(&doc.id) {
+            stage.discard_staging();
+            return Err(t("images.errors.documentChanged"));
+        }
+        let mut persist = |stage: &mut StagedImages, previous: &str, initial: bool| -> Result<ImageEdit, String> {
+            let transaction = stage.write_references(previous);
+            let (edit, rollback) = match transaction {
+                Ok(value) => value,
+                Err(error) => {
+                    if initial { stage.discard_staging(); }
+                    return Err(error);
+                }
+            };
+            let status = svc.relocate_document(session, &doc.id, location.clone(), doc.title.clone(), Some(&edit));
+            if matches!(status, Ok(PersistResult::Persisted { .. })) {
+                return Ok(edit);
+            }
+            let reverse = stage.rollback(rollback, &edit)?;
+            let _ = svc.relocate_document(session, &doc.id, location.clone(), doc.title.clone(), Some(&reverse));
+            if initial { stage.discard_staging(); }
+            Err(t("images.errors.referenceWrite"))
+        };
+
+        // Every image remains reachable until both the saved file and the live draft commit their new references.
+        let mut edit = persist(&mut stage, &previous, true)?;
+        match stage.remove_originals() {
+            Ok(true) => match persist(&mut stage, &edit.markdown, false) {
+                Ok(corrected) => {
+                    edit = corrected;
+                    edit.previous = previous;
+                    stage.discard_failed_copies();
+                }
+                Err(error) => {
+                    log::warn!("Could not restore image references for originals kept in place: {error}");
+                    stage.note_cleanup_error(t("images.errors.cleanupReferences"), false);
+                }
+            },
+            Ok(false) => (),
+            Err(error) => stage.note_cleanup_error(error, true),
+        }
+        let updated = svc.documents.get(&doc.id)?;
+        let revision = svc.get_state().revision;
+        let content_revision = svc.documents.revision(&doc.id)?;
+        Ok((stage.result(Some(&edit.markdown)), (updated, revision, edit, content_revision)))
+    }
+
+    fn image_project_roots(&self, label: &str) -> Vec<PathBuf> {
+        let reg = lock_unpoisoned(&self.windows);
+        reg.by_label.get(label).into_iter()
+            .flat_map(|meta| meta.project_roots.roots.iter())
+            .filter(|root| root.status == "ready")
+            .map(|root| PathBuf::from(&root.pathname))
+            .collect()
+    }
+
     async fn prepare_image_move(
         &self,
         label: &str,
         source: &str,
         target: &str,
         document: Option<&DocumentSnapshot>,
+        action: &ResourceMove,
     ) -> Result<Option<ImageMove>, String> {
-        if !crate::filesystem::has_markdown_extension(source) || !Path::new(source).is_file() {
+        let markdown_path = match action {
+            ResourceMove::Move { .. } => source,
+            ResourceMove::Undo { .. } => target,
+        };
+        if !crate::filesystem::has_markdown_extension(markdown_path) || !Path::new(source).is_file() {
             return Ok(None);
         }
-        let roots: Vec<PathBuf> = {
-            let reg = lock_unpoisoned(&self.windows);
-            reg.by_label
-                .get(label)
-                .into_iter()
-                .flat_map(|m| m.project_roots.roots.iter())
-                .filter(|r| r.status == "ready")
-                .map(|r| PathBuf::from(&r.pathname))
-                .collect()
-        };
+        let roots = self.image_project_roots(label);
         let (live, baseline, open) = {
             let svc = lock_unpoisoned(&self.service);
             let live = document.map(|d| svc.documents.text(&d.id)).transpose()?;
@@ -3170,13 +3492,15 @@ impl SessionHost {
             }
             (live, baseline, open)
         };
-        let template = self
-            .preferences
-            .get_string("imageRelativeDirectoryName", "assets");
         let src = PathBuf::from(source);
         let dest = PathBuf::from(target);
-        let plan = tokio::task::spawn_blocking(move || {
-            ImageMove::prepare(&src, &dest, live.as_deref(), &template, &roots, &open)
+        let reverse = match action {
+            ResourceMove::Move { .. } => None,
+            ResourceMove::Undo { image_folder } => Some(image_folder.clone()),
+        };
+        let plan = tokio::task::spawn_blocking(move || match reverse {
+            Some(folder) => ImageMove::prepare_undo(&src, &dest, live.as_deref(), folder, &roots, &open),
+            None => ImageMove::prepare(&src, &dest, live.as_deref(), &roots, &open),
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -3188,20 +3512,23 @@ impl SessionHost {
         Ok(plan)
     }
 
-    pub async fn move_resource<F>(
+    async fn move_resource<F>(
         &self,
         app: &AppHandle<Wry>,
         session_id: &str,
         source: &str,
         target: &str,
+        replacing: bool,
         move_fn: F,
     ) -> Result<bool, String>
     where
         F: FnOnce() -> Result<(), String> + Send + 'static,
     {
+        let _file_guard = self.file_operation_lock.lock().await;
         let op_lock = self.window_op_lock(session_id);
         let _guard = op_lock.lock().await;
-        self.move_resource_now(app, session_id, source, target, None, move_fn)
+        let action = ResourceMove::Move { confirmation: None, replacing };
+        self.move_resource_now(app, session_id, source, target, action, move_fn)
             .await
     }
 
@@ -3211,7 +3538,7 @@ impl SessionHost {
         session_id: &str,
         source: &str,
         target: &str,
-        confirmation: Option<String>,
+        action: ResourceMove,
         move_fn: F,
     ) -> Result<bool, String>
     where
@@ -3219,6 +3546,7 @@ impl SessionHost {
     {
         let src_loc = create_file_location(source)?;
         let dst_loc = create_file_location(target)?;
+        self.check_sidebar_move_available(session_id, &src_loc.canonical_path, &dst_loc.canonical_path)?;
 
         let (label, numeric_id) = {
             let reg = lock_unpoisoned(&self.windows);
@@ -3256,45 +3584,50 @@ impl SessionHost {
             self.request_checkpoint(app, session_id, None).await?;
         }
         let plan = self
-            .prepare_image_move(&label, source, target, affected.first().map(|(d, _)| d))
+            .prepare_image_move(&label, source, target, affected.first().map(|(d, _)| d), &action)
             .await?;
-        let choice = if let Some(plan) = &plan {
-            self.check_sidebar_move_available(session_id, source, target)?;
-            let message = confirmation.unwrap_or_else(|| format!("{source}\n→ {target}"));
-            let Some(choice) = choose_image_move(app, &label, &message, plan).await else {
-                return Ok(false);
-            };
-            if let Some((doc, _)) = affected.first() {
-                self.request_checkpoint(app, session_id, None).await?;
-                let current = lock_unpoisoned(&self.service).documents.text(&doc.id)?;
-                if current != plan.previous {
-                    return Err(t("imageMove.changed"));
-                }
-            }
-            choice
-        } else {
-            if let Some(message) = confirmation {
-                let confirmed = show_confirm_dialog_async(
-                    app,
-                    app.get_webview_window(&label).as_ref(),
-                    &message,
-                    &t("sideBar.move.confirm"),
-                    &t("dialog.cancel"),
-                    MessageDialogKind::Warning,
-                )
-                .await;
-                if !confirmed {
+        let choice = match (&action, &plan) {
+            (ResourceMove::Undo { image_folder: Some(_) }, Some(_)) => ImageChoice::Move,
+            (ResourceMove::Undo { image_folder: Some(_) }, None) => return Err(t("imageMove.changed")),
+            (ResourceMove::Undo { image_folder: None }, _) => ImageChoice::Keep,
+            (ResourceMove::Move { confirmation, .. }, Some(plan)) if !plan.filename_assets => {
+                let message = confirmation.clone().unwrap_or_else(|| format!("{source}\n→ {target}"));
+                let Some(choice) = choose_image_move(app, &label, &message, plan).await else {
                     return Ok(false);
+                };
+                choice
+            }
+            (ResourceMove::Move { confirmation, .. }, plan) => {
+                if let Some(message) = confirmation {
+                    let confirmed = show_confirm_dialog_async(
+                        app,
+                        app.get_webview_window(&label).as_ref(),
+                        message,
+                        &t("sideBar.move.confirm"),
+                        &t("dialog.cancel"),
+                        MessageDialogKind::Warning,
+                    ).await;
+                    if !confirmed {
+                        return Ok(false);
+                    }
+                }
+                match plan {
+                    Some(plan) if plan.can_move() => ImageChoice::Move,
+                    Some(_) => ImageChoice::Copy,
+                    None => ImageChoice::Keep,
                 }
             }
-            ImageChoice::Keep
         };
-        {
-            let svc = lock_unpoisoned(&self.service);
-            if affected.iter().any(|(d, _)| svc.has_pending_save(&d.id)) {
-                return Err("Cannot move a document while saving".to_string());
+        if let (Some(plan), Some((doc, _))) = (&plan, affected.first()) {
+            self.request_checkpoint(app, session_id, None).await?;
+            let current = lock_unpoisoned(&self.service).documents.text(&doc.id)?;
+            if current != plan.previous {
+                return Err(t("imageMove.changed"));
             }
         }
+        let moved_folder = plan.as_ref().and_then(|plan| {
+            if choice == ImageChoice::Move { plan.folder.clone() } else { None }
+        });
 
         let affected_ids: Vec<String> = affected.iter().map(|(d, _)| d.id.clone()).collect();
         let old_paths: Vec<String> = affected
@@ -3310,6 +3643,13 @@ impl SessionHost {
         let res: Result<(), String> = self
             .doc_writes
             .with_blocked_writes(numeric_id, &affected_ids, || async {
+                {
+                    let svc = lock_unpoisoned(&self.service);
+                    if affected.iter().any(|(doc, _)| svc.has_pending_save(&doc.id)) {
+                        return Err("Cannot move a document while saving".to_string());
+                    }
+                }
+                self.check_sidebar_move_available(session_id, &src_loc.canonical_path, &dst_loc.canonical_path)?;
                 self.watcher
                     .push_deletion_barrier(numeric_id, old_paths.clone());
                 let move_res = tokio::task::spawn_blocking(move || match plan {
@@ -3395,9 +3735,81 @@ impl SessionHost {
             .await;
 
         res?;
+        if let ResourceMove::Move { replacing, .. } = action {
+            *lock_unpoisoned(&self.last_file_operation) = (!replacing).then(|| UndoableFileOperation::Moved {
+                source: src_loc.path.clone(),
+                destination: dst_loc.path.clone(),
+                image_folder: moved_folder,
+            });
+        }
+        lock_unpoisoned(&self.closed_documents).relocate(&src_loc, &dst_loc);
         self.app_menu
             .relocate_recently_used_documents(app, source, target);
         Ok(true)
+    }
+
+    async fn undo_file_operation(&self, app: &AppHandle<Wry>, label: &str) -> Result<(), String> {
+        let _file_guard = self.file_operation_lock.lock().await;
+        let operation = lock_unpoisoned(&self.last_file_operation).take();
+        let Some(operation) = operation else {
+            return Ok(());
+        };
+        let result = self.restore_file_operation(app, label, &operation).await;
+        if result.is_err() {
+            *lock_unpoisoned(&self.last_file_operation) = Some(operation);
+        }
+        result
+    }
+
+    async fn restore_file_operation(
+        &self,
+        app: &AppHandle<Wry>,
+        label: &str,
+        operation: &UndoableFileOperation,
+    ) -> Result<(), String> {
+        match operation {
+            UndoableFileOperation::Moved { source, destination, image_folder } => {
+                check_undo_paths(destination, source)?;
+                let current_path = create_file_location(destination)?.canonical_path;
+                let owner = lock_unpoisoned(&self.service).get_state().session.windows.into_iter()
+                    .find(|window| window.documents.iter().any(|doc| {
+                        matches!(&doc.resource, DocumentResource::File { location, .. }
+                            if contains_path(&current_path, &location.canonical_path))
+                    }))
+                    .map(|window| window.id);
+                let session_id = owner.or_else(|| {
+                    let registry = lock_unpoisoned(&self.windows);
+                    registry.by_label.get(label).and_then(|meta| meta.session_id.clone())
+                        .or_else(|| registry.active_editor_label().and_then(|label| {
+                            registry.by_label.get(&label)?.session_id.clone()
+                        }))
+                }).ok_or_else(|| "Unknown window".to_string())?;
+                let op_lock = self.window_op_lock(&session_id);
+                let _guard = op_lock.lock().await;
+                let action = ResourceMove::Undo {
+                    image_folder: image_folder.as_ref().map(|(old, new)| (new.clone(), old.clone())),
+                };
+                let from = destination.clone();
+                let to = source.clone();
+                self.move_resource_now(app, &session_id, destination, source, action, move || {
+                    check_undo_paths(&from, &to)?;
+                    move_path_no_overwrite(&from, &to)
+                }).await?;
+            }
+            #[cfg(target_os = "macos")]
+            UndoableFileOperation::Trashed { original, trash_path, item } => {
+                check_undo_paths(trash_path, original)?;
+                let current = same_file::Handle::from_path(trash_path).map_err(|error| error.to_string())?;
+                if &current != item {
+                    return Err(t_with("fileHistory.undoMissing", &[("path", trash_path)]));
+                }
+                let original = original.clone();
+                let trash_path = trash_path.clone();
+                tokio::task::spawn_blocking(move || move_path_no_overwrite(&trash_path, &original))
+                    .await.map_err(|error| error.to_string())??;
+            }
+        }
+        Ok(())
     }
 
     pub async fn rename_document(
@@ -3460,7 +3872,7 @@ impl SessionHost {
 
         let src_c = source.clone();
         let tgt_c = target.clone();
-        let moved = self.move_resource(app, &sid, &source, &target, move || {
+        let moved = self.move_resource(app, &sid, &source, &target, replace, move || {
             rename_file_or_dir(Path::new(&src_c), Path::new(&tgt_c), replace)
         })
         .await?;
@@ -3933,6 +4345,9 @@ impl SessionHost {
                         };
                     }
                 }
+                if let Some(snapshot) = &snapshot {
+                    self.app_menu.update_editor_window(app, numeric_id, editor_window_title(snapshot));
+                }
 
                 let matched_sender = {
                     let mut pending = lock_unpoisoned(&self.pending_checkpoints);
@@ -3990,10 +4405,7 @@ impl SessionHost {
                 }
                 Ok(self.close_documents(app, &sid, &ids).await)
             }
-            "mt::preferences::get" | "mt::ask-for-user-preference" => {
-                Ok(Value::Object(self.preferences.get_all()))
-            }
-            "mt::ask-for-user-data" => Ok(Value::Object(self.data_center.get_all())),
+            "mt::preferences::get" => Ok(Value::Object(self.preferences.get_all())),
             "mt::get-current-language" => {
                 let lang = self.preferences.get_string("language", "en");
                 let effective = if lang.is_empty() {
@@ -4114,7 +4526,8 @@ impl SessionHost {
             }
             "mt::project-retry-root" => {
                 let key = arg_str(&args, 0);
-                let ok = self.retry_root(app, &label, &key).await;
+                let restart_loading = args.get(1).and_then(Value::as_bool).unwrap_or(false);
+                let ok = self.retry_root(app, &label, &key, restart_loading).await;
                 Ok(Value::Bool(ok))
             }
             "mt::project-move-item" => {
@@ -4138,9 +4551,6 @@ impl SessionHost {
             "mt::ask-for-image-path" => {
                 let picked = show_pick_image_async(app, Some(window)).await;
                 Ok(Value::String(picked.unwrap_or_default()))
-            }
-            "mt::boot-info-async" | "mt::boot-info" => {
-                serde_json::to_value(build_boot_info(&self.env)).map_err(|e| e.to_string())
             }
             "mt::clipboard::write-text" => {
                 let text = arg_str(&args, 0);
@@ -4259,13 +4669,28 @@ impl SessionHost {
             }
             "mt::fs-trash-item" => {
                 let pathname = arg_str(&args, 0);
+                let _file_guard = self.file_operation_lock.lock().await;
                 let win_c = window.clone();
+                let source = pathname.clone();
                 let res = tokio::task::spawn_blocking(move || {
-                    confirm_and_trash_item(Some(&win_c), &pathname)
+                    confirm_and_trash_item(Some(&win_c), &source)
                 })
                 .await
                 .map_err(|e| e.to_string())??;
-                Ok(Value::Bool(res))
+                match res {
+                    TrashOutcome::Canceled => Ok(Value::Bool(false)),
+                    TrashOutcome::Trashed(trash_path) => {
+                        #[cfg(target_os = "macos")]
+                        let operation = trash_path.and_then(|trash_path| {
+                            let item = same_file::Handle::from_path(&trash_path).ok()?;
+                            Some(UndoableFileOperation::Trashed { original: pathname, trash_path, item })
+                        });
+                        #[cfg(not(target_os = "macos"))]
+                        let operation = { let _ = trash_path; None };
+                        *lock_unpoisoned(&self.last_file_operation) = operation;
+                        Ok(Value::Bool(true))
+                    }
+                }
             }
             "mt::fs::copy" => {
                 let src = arg_str(&args, 0);
@@ -4325,7 +4750,7 @@ impl SessionHost {
                 let src_c = src.clone();
                 let dest_c = dest.clone();
                 let moved = if let Some(sid) = session_id {
-                    self.move_resource(app, &sid, &src, &dest, move || {
+                    self.move_resource(app, &sid, &src, &dest, false, move || {
                         move_path_no_overwrite(&src_c, &dest_c)
                     })
                     .await?
@@ -4423,9 +4848,6 @@ impl SessionHost {
             "mt::i18n::supported" => {
                 serde_json::to_value(get_supported_languages()).map_err(|e| e.to_string())
             }
-            "mt::keybinding-get-all-keys" => {
-                serde_json::to_value(self.keybindings.get_all_keys()).map_err(|e| e.to_string())
-            }
             "mt::keybinding-get-keyboard-info" => {
                 let info = tokio::task::spawn_blocking(get_keyboard_info)
                     .await
@@ -4441,7 +4863,7 @@ impl SessionHost {
                 let saved = self.keybindings.set_user_keybindings(parsed);
                 self.app_menu.rebuild_all(app);
                 let all_keys = self.keybindings.get_all_keys();
-                emit_to_all_windows(app, "mt::keybindings-response", &all_keys);
+                emit_to_all_windows(app, "mt::keybindings-changed", &all_keys);
                 Ok(Value::Bool(saved))
             }
             "mt::pandoc::command" => {
@@ -4523,14 +4945,63 @@ impl SessionHost {
                     .map_err(|e| e.to_string())??;
                 Ok(Value::Bool(ok))
             }
+            "mt::images::operate" => {
+                let request: ImageRequest = serde_json::from_value(args.first().cloned().unwrap_or_default())
+                    .map_err(|e| e.to_string())?;
+                let operation = request.operation;
+                let document = request.document_id.clone();
+                let pathname = request.pathname.clone();
+                let plan = tokio::task::spawn_blocking(move || ImagePlan::new(request))
+                    .await.map_err(|e| e.to_string())??;
+                let mut destination = None;
+                if !plan.is_empty() {
+                    if operation.needs_folder() {
+                        let Some(folder) = show_pick_folder_async(app, Some(window), Some(&t("images.pickFolder"))).await else {
+                            return Ok(Value::Null);
+                        };
+                        destination = Some(PathBuf::from(folder));
+                    } else if operation == ImageOperation::MoveSelected {
+                        let filters = [DialogFilterInput { name: t("preferences.image.title"), extensions: IMAGE_EXTENSIONS.iter().map(|e| e.to_string()).collect() }];
+                        let Some(path) = show_save_dialog_async(app, Some(window), Some(&t("images.moveSelected")), plan.selected_path(), &filters).await else {
+                            return Ok(Value::Null);
+                        };
+                        destination = Some(PathBuf::from(path));
+                    }
+                }
+
+                if operation.destructive() && !plan.is_empty() {
+                    let (message, button) = if operation == ImageOperation::TrashSelected {
+                        let path = plan.selected_path().map(clean_path_string).unwrap_or_default();
+                        (t_with("images.confirmTrash", &[("path", &path)]), t("images.trashSelected"))
+                    } else {
+                        (t("images.confirmMove"), t("images.moveConfirm"))
+                    };
+                    if !show_confirm_dialog_async(app, Some(window), &message, &button, &t("dialog.cancel"), MessageDialogKind::Warning).await {
+                        return Ok(Value::Null);
+                    }
+                    let sid = session_id.ok_or_else(|| "Unrecognized editor window".to_owned())?;
+                    let summary = self.commit_document_images(app, window, &sid, numeric_id, &document, &pathname, plan, destination).await?;
+                    return serde_json::to_value(summary).map_err(|e| e.to_string());
+                }
+                let summary = plan.execute(
+                    destination,
+                    Default::default(),
+                    self.preferences.get_bool("imageRelativePathDotPrefix", false),
+                    self.preferences.get_bool("imageEscapeUrls", true),
+                ).await;
+                serde_json::to_value(summary).map_err(|e| e.to_string())
+            }
+            "mt::uploader::test" => {
+                let preferences: UploadPreferences = serde_json::from_value(args.first().cloned().unwrap_or_default())
+                    .map_err(|e| e.to_string())?;
+                Ok(Value::String(test_upload(preferences).await?))
+            }
             "mt::uploader::upload" => {
                 let req: UploadRequest = args
                     .first()
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .ok_or_else(|| "Invalid upload request".to_string())?;
-                let uploaded = tokio::task::spawn_blocking(move || handle_upload(req))
-                    .await
-                    .map_err(|e| e.to_string())??;
+                let uploaded = handle_upload(req).await?;
                 Ok(Value::String(uploaded))
             }
             "mt::win::is-fullscreen" => Ok(Value::Bool(window.is_fullscreen().unwrap_or(false))),
@@ -4755,12 +5226,6 @@ impl SessionHost {
                 let cur = self.preferences.get_bool("autoSave", false);
                 let _ = self.apply_preferences_patch(app, &json!({ "autoSave": !cur }));
             }
-            "mt::ask-for-user-preference" => {
-                emit_to_window(window, "mt::user-preference", self.preferences.get_all());
-            }
-            "mt::ask-for-user-data" => {
-                emit_to_window(window, "mt::user-preference", self.data_center.get_all());
-            }
             "mt::set-user-data" => {
                 if let Some(obj) = args.first().and_then(|v| v.as_object()) {
                     let changed = self.data_center.set_items(obj);
@@ -4839,7 +5304,7 @@ impl SessionHost {
                     host.cmd_open_folder(&app_c, &win_c).await;
                 });
             }
-            "mt::cmd-add-folder" | "mt::ask-for-open-project-in-sidebar" => {
+            "mt::cmd-add-folder" => {
                 tauri::async_runtime::spawn(async move {
                     host.cmd_add_folder(&app_c, &win_c).await;
                 });
@@ -4848,36 +5313,6 @@ impl SessionHost {
                 tauri::async_runtime::spawn(async move {
                     host.cmd_import_file(&app_c, &win_c).await;
                 });
-            }
-            "mt::ask-for-image-auto-path" => {
-                let req = args.first().cloned().unwrap_or(Value::Null);
-                let pathname = req
-                    .get("pathname")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let src = req.get("src").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let id = req
-                    .get("id")
-                    .and_then(|v| {
-                        v.as_str()
-                            .map(|s| s.to_string())
-                            .or_else(|| v.as_u64().map(|n| n.to_string()))
-                    })
-                    .unwrap_or_default();
-                tauri::async_runtime::spawn(async move {
-                    let results = search_files_in_dir(&pathname, &src).await;
-                    emit_to_window(&win_c, &format!("mt::response-of-image-path-{}", id), results);
-                });
-            }
-            "mt::get-current-language" => {
-                let lang = self.preferences.get_string("language", "en");
-                let effective = if lang.is_empty() {
-                    get_current_language()
-                } else {
-                    lang
-                };
-                emit_to_window(window, "mt::current-language", effective);
             }
             "mt::handle-renderer-error" => {
                 let err = args.first().cloned().unwrap_or(Value::Null);
@@ -4908,14 +5343,9 @@ impl SessionHost {
                 let cfg_path = self.keybindings.ensure_config_file();
                 let _ = open_path(&cfg_path.to_string_lossy());
             }
-            "mt::request-keybindings" => {
-                emit_to_window(window, "mt::keybindings-response", self.keybindings.get_all_keys());
-            }
-            "mt::make-screenshot" | "screen-capture" => {
+            "mt::make-screenshot" => {
                 screenshot::capture_screenshot_and_notify(window);
             }
-            // Auto-update is disabled; ignore any legacy update triggers silently.
-            "mt::check-for-update" | "mt::NEED_UPDATE" => {}
             "mt::log" => {
                 let level = arg_str(&args, 0);
                 let msg = format_log_args(args.get(1..).unwrap_or(&[]));
@@ -5433,6 +5863,13 @@ impl SessionHost {
             return;
         }
 
+        if let Some(id) = command_id.strip_prefix("window.activate:") {
+            if let Ok(id) = id.parse::<u64>() {
+                self.activate_editor_window(app, id);
+            }
+            return;
+        }
+
         if let Some(theme_id) = command_id.strip_prefix("theme.") {
             if !theme_id.starts_with("header.") && theme_id != "follow-disabled" {
                 if self.preferences.get_bool("followSystemTheme", false) {
@@ -5589,6 +6026,22 @@ impl SessionHost {
             "file.save-as" => {
                 emit_to_window(win, "mt::editor-ask-file-save-as", ());
             }
+            "file.save-copy" | "file.reopen-closed-document" | "file.undo-file-operation" => {
+                let host = Arc::clone(self);
+                let app = app.clone();
+                let window = win.clone();
+                let command_id = command_id.to_string();
+                tauri::async_runtime::spawn(async move {
+                    let (result, caption) = match command_id.as_str() {
+                        "file.save-copy" => (host.save_document_copy(&app, &label).await, "menu.file.saveCopy"),
+                        "file.reopen-closed-document" => (host.reopen_closed_document(&app, &label).await, "menu.file.reopenClosedDocument"),
+                        _ => (host.undo_file_operation(&app, &label).await, "menu.file.undoFileOperation"),
+                    };
+                    if let Err(error) = result {
+                        show_error_with_copy_dialog(&app, Some(&window), &t(caption), &error).await;
+                    }
+                });
+            }
             "file.auto-save" => {
                 let cur = self.preferences.get_bool("autoSave", false);
                 let _ = self.apply_preferences_patch(app, &json!({ "autoSave": !cur }));
@@ -5696,6 +6149,9 @@ impl SessionHost {
             "edit.screenshot" => {
                 screenshot::capture_screenshot_and_notify(win);
             }
+            id if crate::menu::DOCUMENT_IMAGE_ITEMS.iter().any(|&(command, _)| command == id) => {
+                emit_to_window(win, "mt::execute-command-by-id", id);
+            }
             "edit.line-ending.crlf" => {
                 emit_to_window(win, "mt::set-line-ending", "crlf");
             }
@@ -5768,6 +6224,19 @@ impl SessionHost {
             "window.bring-all-to-front" => {
                 for w in app.webview_windows().values() {
                     bring_window_to_front(w);
+                }
+            }
+            "window.cycle" => {
+                let next = {
+                    let registry = lock_unpoisoned(&self.windows);
+                    let current = registry.by_label.get(&label).map_or(0, |meta| meta.numeric_id);
+                    let editors = || registry.by_label.values()
+                        .filter(|meta| meta.kind == WindowKind::Editor)
+                        .map(|meta| meta.numeric_id);
+                    editors().filter(|id| *id > current).min().or_else(|| editors().min())
+                };
+                if let Some(next) = next {
+                    self.activate_editor_window(app, next);
                 }
             }
             "view.command-palette" => {
@@ -6109,6 +6578,48 @@ impl SessionHost {
         if pathname.is_empty() {
             return;
         }
+        let target_path = Path::new(&pathname);
+        let can_create_file = crate::filesystem::has_markdown_extension(&pathname)
+            && target_path.is_absolute()
+            && target_path.parent().is_some_and(Path::is_dir);
+        let is_missing = can_create_file && fs::symlink_metadata(target_path)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+        if is_missing {
+            let message = t_with("dialog.createLinkedFileMessage", &[("path", &pathname)]);
+            let confirmed = show_confirm_dialog_async(
+                app,
+                Some(win),
+                &message,
+                &t("dialog.createLinkedFile"),
+                &t("common.cancel"),
+                MessageDialogKind::Info,
+            )
+            .await;
+            if !confirmed {
+                return;
+            }
+            let new_path = target_path.to_path_buf();
+            let created = tokio::task::spawn_blocking(move || {
+                fs::OpenOptions::new().write(true).create_new(true).open(new_path)
+            }).await;
+            let error = match created {
+                Ok(Ok(_)) => None,
+                Ok(Err(error)) => Some(error.to_string()),
+                Err(error) => Some(error.to_string()),
+            };
+            if let Some(error) = error {
+                emit_to_window(
+                    win,
+                    "mt::show-notification",
+                    json!({
+                        "title": t("dialog.createLinkedFileFailed"),
+                        "type": "error",
+                        "message": escape_html(&error),
+                    }),
+                );
+                return;
+            }
+        }
         if is_markdown_file(&pathname) {
             let opts = FileOpenOptions {
                 anchor: if anchor.is_empty() {
@@ -6121,7 +6632,6 @@ impl SessionHost {
             };
             self.open_file_or_folder(app, label, &pathname, opts).await;
         } else {
-            let target_path = Path::new(&pathname);
             if needs_unsafe_executable_confirm(target_path) {
                 let (title, msg, detail, open_btn, cancel_btn) =
                     unsafe_executable_prompt(target_path);
@@ -6189,16 +6699,16 @@ impl SessionHost {
             }],
         };
 
-        let chosen = show_save_dialog_async(app, Some(win), None, Some(&default_path), &filters).await;
-        let is_capture_export = matches!(payload.kind.as_str(), "pdf" | "png" | "jpeg");
-        let Some(file_path) = chosen else {
-            if is_capture_export {
-                emit_to_window(win, "mt::print-service-clearup", ());
+        let is_image = matches!(payload.kind.as_str(), "png" | "jpeg");
+        let is_capture_export = payload.kind == "pdf" || is_image;
+        let res: Result<Option<String>, String> = (async {
+            if is_image {
+                ensure_image_export_supported(win).await?;
             }
-            return;
-        };
-
-        let res: Result<(), String> = (async {
+            let chosen = show_save_dialog_async(app, Some(win), None, Some(&default_path), &filters).await;
+            let Some(file_path) = chosen else {
+                return Ok(None);
+            };
             assert_export_destination(payload.pathname.as_deref(), &file_path)?;
             if payload.kind == "pdf" {
                 let opts: PdfExportOptions = payload
@@ -6206,19 +6716,14 @@ impl SessionHost {
                     .as_ref()
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or_default();
-                let export_res = export_window_to_pdf(win, &file_path, opts).await;
-                emit_to_window(win, "mt::print-service-clearup", ());
-                export_res?;
-            } else if payload.kind == "png" || payload.kind == "jpeg" {
+                export_window_to_pdf(win, &file_path, opts).await?;
+            } else if is_image {
                 let opts: ImageExportOptions = payload
                     .page_options
                     .as_ref()
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or_default();
-                let export_res =
-                    export_window_to_image(win, &file_path, &payload.kind, opts).await;
-                emit_to_window(win, "mt::print-service-clearup", ());
-                export_res?;
+                export_window_to_image(win, &file_path, &payload.kind, opts).await?;
             } else {
                 let content = payload
                     .content
@@ -6231,18 +6736,22 @@ impl SessionHost {
                     .await
                     .map_err(|e| e.to_string())??;
             }
-            Ok(())
+            Ok(Some(file_path))
         })
         .await;
 
+        if is_capture_export {
+            emit_to_window(win, "mt::print-service-clearup", ());
+        }
         match res {
-            Ok(()) => {
+            Ok(Some(file_path)) => {
                 emit_to_window(
                     win,
                     "mt::export-success",
                     json!({ "type": payload.kind, "filePath": file_path }),
                 );
             }
+            Ok(None) => {}
             Err(err) => {
                 log::error!("Error while exporting: {}", err);
                 emit_to_window(
@@ -6704,27 +7213,11 @@ pub fn report_fatal_startup_error(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn build_window_query(
-    numeric_id: u64,
-    window_type: &str,
-    env: &AppEnvironment,
-    code_font_family: &str,
-    code_font_size: i64,
-    hide_scrollbar: bool,
-    theme: &str,
-    title_bar_style: &str,
-) -> String {
+fn build_window_query(numeric_id: u64, window_type: &str, env: &AppEnvironment) -> String {
     let mut ser = url::form_urlencoded::Serializer::new(String::new());
-    ser.append_pair("udp", &env.paths.user_data_path);
     ser.append_pair("debug", if env.debug { "1" } else { "0" });
     ser.append_pair("wid", &numeric_id.to_string());
     ser.append_pair("type", window_type);
-    ser.append_pair("cff", code_font_family);
-    ser.append_pair("cfs", &code_font_size.to_string());
-    ser.append_pair("hsb", if hide_scrollbar { "1" } else { "0" });
-    ser.append_pair("theme", theme);
-    ser.append_pair("tbs", title_bar_style);
     ser.finish()
 }
 
@@ -6768,6 +7261,13 @@ fn bring_window_to_front(win: &WebviewWindow<Wry>) {
         let _ = win.show();
     }
     let _ = win.set_focus();
+}
+
+fn editor_window_title(snapshot: &WindowSnapshot) -> String {
+    snapshot.documents.iter()
+        .find(|document| Some(document.id.as_str()) == snapshot.active_document_id.as_deref())
+        .map(|document| document.title.clone())
+        .unwrap_or_default()
 }
 
 fn monitor_to_display_area(idx: usize, m: &Monitor) -> DisplayArea {
@@ -6938,6 +7438,24 @@ fn prepare_sidebar_move(
 
 fn relocate_resource_path(candidate: &str, old_base: &str, new_base: &str) -> Option<String> {
     relocate_path(candidate, old_base, new_base)
+}
+
+fn check_undo_paths(current: &str, original: &str) -> Result<(), String> {
+    match fs::symlink_metadata(original) {
+        Ok(_) => return Err(t_with("fileHistory.undoConflict", &[("path", original)])),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    if !Path::new(original).parent().is_some_and(Path::is_dir) {
+        return Err(t_with("fileHistory.undoMissing", &[("path", original)]));
+    }
+    match fs::symlink_metadata(current) {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(t_with("fileHistory.undoMissing", &[("path", current)]))
+        }
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 fn assert_export_destination(source: Option<&str>, destination: &str) -> Result<(), String> {
@@ -7370,6 +7888,65 @@ fn _keep_menu_type_in_scope(_: Option<Menu<Wry>>, _: Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closed_document_history_restores_view_and_order_after_bulk_close() {
+        let temp = tempfile::tempdir().unwrap();
+        let make_document = |name: &str, line| {
+            let path = temp.path().join(name);
+            DocumentSnapshot {
+                id: create_state_id(),
+                title: name.into(),
+                resource: DocumentResource::File {
+                    location: create_file_location(&clean_path_string(&path)).unwrap(),
+                    pending_creation: false,
+                },
+                content: DocumentContentState::Empty,
+                read_only: true,
+                view: Some(json!({ "sourceSelection": { "start": line, "end": line } })),
+                save_format: SaveFormatState {
+                    encoding: FileEncoding { encoding: "utf8".into(), is_bom: false },
+                    line_ending: "lf".into(),
+                    adjust_line_ending_on_save: false,
+                    trim_trailing_newline: 0,
+                },
+            }
+        };
+        let second = make_document("second.md", 5);
+        let third = make_document("third.md", 8);
+        let mut history = ClosedDocumentHistory::default();
+        history.remember([(1, &second), (2, &third)].into_iter());
+        let reopened = history.0.pop().unwrap();
+        assert!(reopened.path.ends_with("third.md") && reopened.read_only);
+        assert_eq!(reopened.view, third.view);
+        assert_eq!(reopened.index, 1);
+        let reopened = history.0.pop().unwrap();
+        assert!(reopened.path.ends_with("second.md"));
+        assert_eq!(reopened.view, second.view);
+        assert_eq!(reopened.index, 1);
+    }
+
+    #[test]
+    fn undo_moves_a_directory_only_after_the_original_path_is_vacant() {
+        let temp = tempfile::tempdir().unwrap();
+        let original = temp.path().join("drafts");
+        let moved = temp.path().join("archive");
+        fs::create_dir(&moved).unwrap();
+        fs::write(moved.join("first.md"), "First").unwrap();
+        fs::write(moved.join("second.md"), "Second").unwrap();
+        fs::create_dir(&original).unwrap();
+        let from = clean_path_string(&moved);
+        let to = clean_path_string(&original);
+        assert!(check_undo_paths(&from, &to).is_err());
+        assert!(move_path_no_overwrite(&from, &to).is_err());
+        assert!(moved.join("first.md").is_file());
+        assert_eq!(original.read_dir().unwrap().count(), 0);
+        fs::remove_dir(&original).unwrap();
+        check_undo_paths(&from, &to).unwrap();
+        move_path_no_overwrite(&from, &to).unwrap();
+        assert_eq!(fs::read_to_string(original.join("second.md")).unwrap(), "Second");
+        assert!(!moved.exists());
+    }
 
     #[test]
     fn parse_file_open_options_extracts_cursor() {

@@ -2,6 +2,7 @@
   <div
     ref="sourceCodeContainer"
     class="source-code"
+    :data-drop-document-id="currentTab?.id"
     @scroll.passive="handleScroll"
   />
 </template>
@@ -31,6 +32,8 @@ import { getSourceExtraKeys } from '../../codeMirror/keybindings'
 import bus from '../../bus'
 import { oneDarkThemes, railscastsThemes } from '@/config'
 import { clipboardAPI, onEvent } from '@/platform'
+import type { FileLinkDrop } from '@/services/fileLinkDrop'
+import { fileLinksAsMarkdown } from '@/util/fileLink'
 
 interface MuyaIndexCursorLike {
   anchor: CodeMirror.Position
@@ -49,6 +52,7 @@ const preferencesStore = usePreferencesStore()
 const sourceCodeContainer = ref<HTMLDivElement | null>(null)
 
 const editor = shallowRef<CodeMirror.Editor | null>(null)
+const sourceImageEditsLocked = ref(false)
 const viewDestroyed = ref(false)
 const tabId = ref<string | null>(null)
 let resizeObserver: ResizeObserver | undefined
@@ -65,6 +69,12 @@ const {
   texMathDoubleBackslash
 } = storeToRefs(preferencesStore)
 const { currentFile: currentTab } = storeToRefs(editorStore)
+
+watch(
+  [() => currentTab.value?.modeChanging, sourceImageEditsLocked],
+  ([changing, locked]) => { editor.value?.setOption('readOnly', !!changing || locked) },
+  { flush: 'sync' }
+)
 
 const isValidMuyaIndexCursor = (cursor: unknown): cursor is MuyaIndexCursorLike => {
   const c = cursor as MuyaIndexCursorLike | null | undefined
@@ -245,7 +255,7 @@ const handleUndo = () => {
     return
   }
 
-  if (editor.value) {
+  if (editor.value && !editor.value.getOption('readOnly')) {
     editor.value.execCommand('undo')
   }
 }
@@ -255,7 +265,7 @@ const handleRedo = () => {
     return
   }
 
-  if (editor.value) {
+  if (editor.value && !editor.value.getOption('readOnly')) {
     editor.value.execCommand('redo')
   }
 }
@@ -400,8 +410,29 @@ const listenChange = (cm: CodeMirror.Editor) => {
   })
 }
 
+const rewriteSourceImages = (payload: unknown): void => {
+  const { id, previous, markdown } = payload as { id: string; previous: string; markdown: string }
+  const cm = editor.value
+  if (!cm || tabId.value !== id || cm.getValue() !== previous) return
+  const end = cm.posFromIndex(previous.length)
+  cm.replaceRange(markdown, { line: 0, ch: 0 }, end, 'image-management')
+}
+
+const getSourceImageLocation = (payload: unknown): void => {
+  const cm = editor.value
+  const id = tabId.value
+  if (!cm || !id || typeof payload !== 'function') return
+  const markdown = cm.getValue()
+  const prefix = markdown.slice(0, cm.indexFromPos(cm.getCursor()))
+  payload({ id, markdown, offset: new TextEncoder().encode(prefix).length })
+}
+
+const lockSourceImageEdits = (locked: unknown): void => {
+  sourceImageEditsLocked.value = locked === true
+}
+
 const handleEditorPaste = async (): Promise<void> => {
-  if (!sourceCode.value || viewDestroyed.value) return
+  if (!sourceCode.value || viewDestroyed.value || currentTab.value?.modeChanging) return
   const cm = editor.value
   if (!cm) return
   const activeEl = document.activeElement as HTMLElement | null
@@ -413,9 +444,21 @@ const handleEditorPaste = async (): Promise<void> => {
     return
   }
   const text = await clipboardAPI.readText()
-  if (viewDestroyed.value || !editor.value || !text) return
+  if (viewDestroyed.value || !editor.value || editor.value.getOption('readOnly') || !text) return
   editor.value.replaceSelection(text)
   editor.value.focus()
+}
+
+const handleSourceFileLinkDrop = ({ mode, documentId, paths, point }: FileLinkDrop): void => {
+  const cm = editor.value
+  const file = currentTab.value
+  if (mode !== 'source' || !sourceCode.value || !cm || viewDestroyed.value ||
+    file?.id !== documentId || file.readOnly || file.modeChanging) return
+  const markdown = fileLinksAsMarkdown(paths, file.isPendingCreation ? undefined : file.pathname)
+  if (!markdown) return
+  const position = cm.coordsChar({ left: point.x, top: point.y }, 'window')
+  cm.replaceRange(markdown, position, position, '+input')
+  cm.focus()
 }
 
 // #3580: in Source Code mode the WYSIWYG container is hidden, so the
@@ -446,6 +489,7 @@ onMounted(() => {
   if (!container) return
   const codeMirrorConfig: Record<string, unknown> = {
     value: markdown,
+    readOnly: !!currentTab.value.modeChanging,
     lineNumbers: sourceCodeLineNumbers.value,
     autofocus: sourceViewportLine === undefined,
     lineWrapping: true,
@@ -467,6 +511,10 @@ onMounted(() => {
   bus.on('undo', handleUndo)
   bus.on('redo', handleRedo)
   bus.on('image-action', handleImageAction)
+  bus.on('rewrite-source-images', rewriteSourceImages)
+  bus.on('get-source-image-location', getSourceImageLocation)
+  bus.on('lock-source-image-edits', lockSourceImageEdits)
+  bus.on('drop-file-links', handleSourceFileLinkDrop)
   bus.on('scroll-to-header', handleScrollToHeader)
 
   // CodeMirror's line tree relies on object identity and must not be proxied by Vue.
@@ -541,6 +589,10 @@ onBeforeUnmount(() => {
   bus.off('undo', handleUndo)
   bus.off('redo', handleRedo)
   bus.off('image-action', handleImageAction)
+  bus.off('rewrite-source-images', rewriteSourceImages)
+  bus.off('get-source-image-location', getSourceImageLocation)
+  bus.off('lock-source-image-edits', lockSourceImageEdits)
+  bus.off('drop-file-links', handleSourceFileLinkDrop)
   editorStore.SET_SELECTION_WORD_COUNT(null)
   lastSelectionKey = ''
   bus.off('scroll-to-header', handleScrollToHeader)

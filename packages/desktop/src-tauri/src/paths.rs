@@ -33,7 +33,6 @@ pub struct BootPaths {
     pub resources: String,
     pub user_data: String,
     pub cwd: String,
-    pub ripgrep_binary: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,7 +43,6 @@ pub struct BootInfo {
     pub versions: HashMap<String, String>,
     pub env: HashMap<String, String>,
     pub paths: BootPaths,
-    pub is_updatable: bool,
     #[serde(rename = "MARKDOWN_INCLUSIONS")]
     pub markdown_inclusions: Vec<String>,
 }
@@ -170,7 +168,6 @@ pub fn build_boot_info(env: &AppEnvironment) -> BootInfo {
         "APPIMAGE",
         "MARKTEXT_VERSION",
         "MARKTEXT_VERSION_STRING",
-        "MARKTEXT_RIPGREP_PATH",
         "PATH",
         "HOME",
     ] {
@@ -216,9 +213,7 @@ pub fn build_boot_info(env: &AppEnvironment) -> BootInfo {
             resources: env.paths.resources_path.clone(),
             user_data: env.paths.user_data_path.clone(),
             cwd: env.paths.cwd.clone(),
-            ripgrep_binary: env.paths.ripgrep_binary.clone(),
         },
-        is_updatable: false,
         markdown_inclusions: config::markdown_inclusions(),
     }
 }
